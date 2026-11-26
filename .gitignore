@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js & Turborepo
+.next/
+.next-dev/
+out/
+.turbo/
+dist/
+build/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Logs & OS
+npm-debug.log*
+.DS_Store
+Thumbs.db

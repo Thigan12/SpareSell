@@ -1,0 +1,34 @@
+import type { MetadataRoute } from 'next';
+import { MARKETPLACE_PRODUCTS } from '@/lib/mock-data';
+
+export default function sitemap(): MetadataRoute.Sitemap {
+  const baseUrl = 'https://sparesell.lk';
+  const staticRoutes = [
+    '',
+    '/shop',
+    '/compatibility',
+    '/categories',
+    '/shops',
+    '/garage',
+    '/orders',
+    '/support',
+    '/terms',
+    '/design-system',
+  ];
+
+  const staticEntries: MetadataRoute.Sitemap = staticRoutes.map((route) => ({
+    url: `${baseUrl}${route}`,
+    lastModified: new Date('2026-11-26'),
+    changeFrequency: route === '' || route === '/shop' ? 'daily' : 'weekly',
+    priority: route === '' ? 1.0 : route === '/shop' ? 0.9 : 0.7,
+  }));
+
+  const productEntries: MetadataRoute.Sitemap = MARKETPLACE_PRODUCTS.map((product) => ({
+    url: `${baseUrl}/shop/${product.slug}`,
+    lastModified: new Date(product.lastArrivalDate),
+    changeFrequency: 'daily',
+    priority: 0.85,
+  }));
+
+  return [...staticEntries, ...productEntries];
+}

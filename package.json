@@ -1,0 +1,24 @@
+{
+  "name": "sparesell",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.5.2",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:marketplace": "npm run dev --workspace=@sparesell/marketplace",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "generate:assets": "node scripts/generate-assets.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "sharp": "^0.34.2",
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3"
+  }
+}

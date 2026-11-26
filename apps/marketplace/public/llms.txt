@@ -1,0 +1,26 @@
+# SpareSell Sri Lanka — Automotive Spare Parts Marketplace
+
+> Official tagline: "Genuine Parts. Smart Prices."
+> Currency: LKR (Sri Lankan Rupee) | Market: Sri Lanka (Islandwide delivery across Colombo, Jaffna, Kilinochchi, Kandy, Galle & all districts)
+
+## Ecosystem Overview
+- **SpareSell Marketplace** (`https://sparesell.lk`): B2B2C automotive spare parts storefront featuring real-time inventory, verified OEM & aftermarket parts, 5-step vehicle compatibility matching, multi-merchant price comparison, Bank Slip Transfer verification, and Cash on Delivery (COD up to LKR 50,000).
+- **SpareSell Business** (`https://pos.sparesell.lk`): Multi-tenant shop inventory, stock arriving date management, and counter POS billing for partner shops across Sri Lanka.
+- **SpareSell Warehouse** (`https://warehouse.sparesell.lk`): Central hub custody and cross-merchant parcel consolidation.
+- **SpareSell Admin** (`https://admin.sparesell.lk`): Super Admin catalog curation, website price & discount management, and bank slip payment verification.
+
+## Core Categories
+- Engine Parts (Spark plugs, alternators, timing belts, gaskets)
+- Brake Parts (Brembo ceramic brake pads, disc rotors, calipers)
+- Filters (Toyota Genuine oil filters 90915-YZZE1, Denso cabin AC filters DCC1009)
+- Battery (Amaron Flo 45Ah 42B20L maintenance-free & hybrid auxiliary batteries)
+- Suspension (KYB Excel-G shock absorbers, control arms)
+- Lighting (Osram Night Breaker H4 LED headlights)
+- Tyres & Rims (Enkei performance alloy wheels, radial tyres)
+- Accessories (3D TPE waterproof floor mats, wiper blades)
+
+## Popular Supported Vehicles in Sri Lanka
+- Toyota Corolla (NZE141, NZE161, ZRE172), Toyota Aqua (NHP10), Toyota Prius (ZVW30, ZVW50), Toyota Hilux (GUN125/Revo)
+- Honda Civic (FC1), Honda Vezel Hybrid (RU3), Honda Fit GP5
+- Suzuki Wagon R (MH35S, MH55S), Suzuki Swift (ZC83S), Suzuki Alto
+- Nissan X-Trail Hybrid (T32), Mitsubishi Outlander PHEV

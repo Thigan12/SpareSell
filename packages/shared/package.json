@@ -1,0 +1,23 @@
+{
+  "name": "@sparesell/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types/marketplace.ts",
+    "./utils": "./src/utils/currency.ts",
+    "./validators": "./src/validators/forms.ts",
+    "./seo": "./src/seo/json-ld.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}
