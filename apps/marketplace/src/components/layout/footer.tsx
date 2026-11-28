@@ -51,11 +51,13 @@ export function Footer() {
                 Vehicle Compatibility
               </Link>
             </li>
+            {/* Phase 2: Connected Partner Shops directory
             <li>
               <Link href="/shops" className="hover:text-white transition">
                 Verified Shops
               </Link>
             </li>
+            */}
           </ul>
         </div>
 
@@ -163,8 +165,9 @@ export function Footer() {
             >
               <Facebook className="w-4 h-4" />
             </Link>
+            {/* Phase 2: restore href="/shops" when Connected Partner Shops launches */}
             <Link
-              href="/shops"
+              href="/"
               aria-label="SpareSell Sri Lanka"
               className="w-9 h-9 rounded-full bg-white/10 hover:bg-[#EF1717] flex items-center justify-center transition"
             >

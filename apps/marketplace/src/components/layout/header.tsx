@@ -23,7 +23,8 @@ const PRIMARY_NAV = [
   { href: '/shop', label: 'Shop' },
   { href: '/categories', label: 'Categories' },
   { href: '/compatibility', label: 'Compatibility' },
-  { href: '/shops', label: 'Shops' },
+  // Phase 2: Connected Partner Shops directory
+  // { href: '/shops', label: 'Shops' },
   { href: '/support', label: 'Support' },
 ] as const;
 

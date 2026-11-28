@@ -18,7 +18,8 @@ import {
 } from '@sparesell/shared';
 import { Badge, Card } from '@sparesell/ui';
 import {
-  MerchantOffersList,
+  // Phase 2: Re-enable with Available Connected Shop & Warehouse Stock section
+  // MerchantOffersList,
   PrimaryAddToCartButton,
 } from '@/components/product/product-detail-actions';
 import { JsonLdScript } from '@/components/seo/json-ld-script';
@@ -211,7 +212,8 @@ export default async function ProductDetailPage({
 
       {/* GEO / AEO Structured Technical Specs + Compatible Vehicles + Multi-Merchant Offers */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        <Card className="lg:col-span-6 space-y-4">
+        {/* Phase 2: restore lg:col-span-6 when Available Connected Shop & Warehouse Stock is re-enabled */}
+        <Card className="lg:col-span-12 space-y-4">
           <h2 className="font-heading font-semibold text-xl text-[#08264B]">
             Technical Specifications &amp; Fitment Reference
           </h2>
@@ -253,6 +255,7 @@ export default async function ProductDetailPage({
           </div>
         </Card>
 
+        {/* Phase 2: Available Connected Shop & Warehouse Stock
         <Card className="lg:col-span-6 space-y-4">
           <div>
             <h2 className="font-heading font-semibold text-xl text-[#08264B]">
@@ -265,6 +268,7 @@ export default async function ProductDetailPage({
           </div>
           <MerchantOffersList product={product} offers={product.otherOffers} />
         </Card>
+        */}
       </div>
     </div>
   );

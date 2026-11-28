@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "turbo run dev",
     "dev:marketplace": "npm run dev --workspace=@sparesell/marketplace",
+    "dev:shop-pos": "npm run dev --workspace=@sparesell/shop-pos",
+    "dev:super-admin": "npm run dev --workspace=@sparesell/super-admin",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",

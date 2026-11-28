@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { CheckCircle2, PlusCircle, ShieldCheck } from 'lucide-react';
 import { formatLkr } from '@sparesell/shared';
@@ -187,8 +188,32 @@ export default function CompatibilityPage() {
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {compatibleParts.map((part) => (
-            <Card key={part.id} interactive className="flex flex-col justify-between">
+            <Card key={part.id} interactive className="flex flex-col justify-between group">
               <div>
+                <div className="relative aspect-[4/3] rounded-xl bg-[#F4F7FC] overflow-hidden mb-4">
+                  <Link
+                    href={`/shop/${part.slug}`}
+                    className="block w-full h-full"
+                  >
+                    <Image
+                      src={part.imageWebp}
+                      alt={`${part.name} (${part.mpn})`}
+                      fill
+                      sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      className="object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  </Link>
+                  {part.availability === 'ARRIVING_SOON' ? (
+                    <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#08264B] text-white font-heading font-bold text-[10px] shadow-sm pointer-events-none">
+                      Pre-Order
+                    </span>
+                  ) : part.discountBadge ? (
+                    <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#EF1717] text-white font-heading font-bold text-[10px] shadow-sm pointer-events-none">
+                      {part.discountBadge}
+                    </span>
+                  ) : null}
+                </div>
+
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <Badge variant="verified">
                     <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
@@ -198,7 +223,7 @@ export default function CompatibilityPage() {
                 </div>
                 <Link
                   href={`/shop/${part.slug}`}
-                  className="font-heading font-bold text-base text-[#08264B] hover:text-[#EF1717] transition"
+                  className="font-heading font-bold text-base text-[#08264B] hover:text-[#EF1717] transition block"
                 >
                   {part.name}
                 </Link>

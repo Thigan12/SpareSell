@@ -8,7 +8,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/shop',
     '/compatibility',
     '/categories',
-    '/shops',
+    // Phase 2: Connected Partner Shops directory
+    // '/shops',
     '/garage',
     '/orders',
     '/support',
