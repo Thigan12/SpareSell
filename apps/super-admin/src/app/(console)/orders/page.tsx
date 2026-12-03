@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { requireRole } from '@/server/auth/session';
-import { orderPaymentStore } from '@/server/services/order-payment-store';
+import { listLiveOrders } from '@/server/services/live-orders';
 import { OrdersManagerClient } from '@/components/orders/orders-manager-client';
 
 export default async function OrdersPage() {
@@ -11,7 +11,7 @@ export default async function OrdersPage() {
     'WAREHOUSE_DISPATCHER',
   ]);
 
-  const orders = orderPaymentStore.getAllOrders();
+  const orders = await listLiveOrders();
 
   return <OrdersManagerClient initialOrders={orders} />;
 }

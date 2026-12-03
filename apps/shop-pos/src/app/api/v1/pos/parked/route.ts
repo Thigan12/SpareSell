@@ -1,16 +1,17 @@
+import { posFailure } from '@/server/services/persistent-pos';
 import { NextRequest } from 'next/server';
 import { parkBillSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
 import {
   listParkedBills,
   parkPosBill,
-} from '@/server/services/tenant-store';
+} from '@/server/services/persistent-pos';
 
 export async function GET() {
   const auth = await requireShopSession();
   if (auth.errorResponse) return auth.errorResponse;
 
-  const parkedBills = listParkedBills(auth.session.shopId);
+  const parkedBills = await listParkedBills(auth.session.shopId);
   return noStoreJson({
     shopId: auth.session.shopId,
     parkedBills,
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = parkPosBill(
+    const result = await parkPosBill(
       auth.session.shopId,
       parsed.data,
       auth.session.name
@@ -42,7 +43,8 @@ export async function POST(request: NextRequest) {
     }
 
     return noStoreJson({ parkedBill: result.data }, 201);
-  } catch {
-    return noStoreJson({ error: 'Invalid JSON payload' }, 400);
+  } catch (error) {
+    const failure = posFailure(error);
+    return noStoreJson({ error: failure.error }, failure.status);
   }
 }

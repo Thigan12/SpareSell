@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { Facebook, Instagram, Youtube, Globe } from 'lucide-react';
+import { PhoneCall, Mail, MessageSquare } from 'lucide-react';
 
 export function Footer() {
   return (
@@ -76,6 +76,11 @@ export function Footer() {
               </Link>
             </li>
             <li>
+              <Link href="/account" className="hover:text-white transition">
+                Account Settings
+              </Link>
+            </li>
+            <li>
               <Link href="/garage" className="hover:text-white transition">
                 My Garage
               </Link>
@@ -83,14 +88,6 @@ export function Footer() {
             <li>
               <Link href="/checkout" className="hover:text-white transition">
                 Checkout (LKR)
-              </Link>
-            </li>
-            <li>
-              <Link
-                href="/design-system"
-                className="text-[#EF1717] font-semibold hover:underline"
-              >
-                UI System &amp; Admin Preview
               </Link>
             </li>
           </ul>
@@ -110,7 +107,7 @@ export function Footer() {
                 href="/terms#refund-policy"
                 className="hover:text-white transition"
               >
-                Refund &amp; Return Policy
+                Warranty, Returns &amp; Refunds
               </Link>
             </li>
             <li>
@@ -118,7 +115,7 @@ export function Footer() {
                 href="/terms#fitment-guarantee"
                 className="hover:text-white transition"
               >
-                100% Fitment Guarantee
+                Vehicle Fitment Guarantee
               </Link>
             </li>
             <li>
@@ -126,7 +123,7 @@ export function Footer() {
                 href="/terms#cod-shipping"
                 className="hover:text-white transition"
               >
-                Shipping, Bank Slip &amp; COD
+                District Delivery, Bank Slip &amp; COD
               </Link>
             </li>
             <li>
@@ -140,49 +137,32 @@ export function Footer() {
           </ul>
         </div>
 
-        {/* Column 5: Follow Us */}
+        {/* Column 5: Customer Desk */}
         <div className="lg:pl-8 space-y-3">
-          <h4 className="font-heading font-bold text-sm">Follow Us</h4>
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/support"
-              aria-label="SpareSell YouTube"
-              className="w-9 h-9 rounded-full bg-white/10 hover:bg-[#EF1717] flex items-center justify-center transition"
-            >
-              <Youtube className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/support"
-              aria-label="SpareSell Instagram"
-              className="w-9 h-9 rounded-full bg-white/10 hover:bg-[#EF1717] flex items-center justify-center transition"
-            >
-              <Instagram className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/support"
-              aria-label="SpareSell Facebook"
-              className="w-9 h-9 rounded-full bg-white/10 hover:bg-[#EF1717] flex items-center justify-center transition"
-            >
-              <Facebook className="w-4 h-4" />
-            </Link>
-            {/* Phase 2: restore href="/shops" when Connected Partner Shops launches */}
-            <Link
-              href="/"
-              aria-label="SpareSell Sri Lanka"
-              className="w-9 h-9 rounded-full bg-white/10 hover:bg-[#EF1717] flex items-center justify-center transition"
-            >
-              <Globe className="w-4 h-4" />
-            </Link>
+          <h4 className="font-heading font-bold text-sm">Customer Desk</h4>
+          <div className="space-y-2 text-xs text-blue-200">
+            <p className="flex items-center gap-2">
+              <PhoneCall className="w-3.5 h-3.5 text-[#EF1717]" aria-hidden="true" />
+              <span>
+                Hotline: <strong className="text-white">+94 11 2 884 900</strong>
+              </span>
+            </p>
+            <p className="flex items-center gap-2">
+              <MessageSquare className="w-3.5 h-3.5 text-[#EF1717]" aria-hidden="true" />
+              <span>WhatsApp Fitment: +94 77 450 9920</span>
+            </p>
+            <p className="flex items-center gap-2">
+              <Mail className="w-3.5 h-3.5 text-[#EF1717]" aria-hidden="true" />
+              <Link href="/support" className="hover:text-white underline">
+                support@sparesell.lk
+              </Link>
+            </p>
           </div>
-          <p className="text-xs text-blue-200 pt-1">
-            Hotline: <strong className="text-white">+94 11 2 884 900</strong>
-          </p>
         </div>
       </div>
 
       <div className="border-t border-white/10 py-4 text-center text-xs text-blue-300 px-4">
-        © 2026 SpareSell Sri Lanka (Pvt) Ltd. All prices in LKR. Multi-Tenant
-        Ecosystem.
+        © 2026 SpareSell Sri Lanka (Pvt) Ltd. All prices in LKR. Genuine Auto Parts Marketplace.
       </div>
     </footer>
   );

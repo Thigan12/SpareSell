@@ -2,18 +2,16 @@
 
 import Link from 'next/link';
 import { Minus, Plus, ShoppingBag, X } from 'lucide-react';
-import { formatLkr } from '@sparesell/shared';
+import { formatLkr, getDistrictDeliveryQuote } from '@sparesell/shared';
 import { Badge, getButtonClasses } from '@sparesell/ui';
-import { DELIVERY_FEE_LKR } from '@/lib/mock-data';
 import {
-  PRODUCTS_BY_ID,
   useMarketplace,
 } from '@/components/cart/marketplace-context';
 
 export function CartDrawer() {
   const {
     cart,
-    cartTotalLkr,
+    cartSubtotalLkr,
     isCartOpen,
     setIsCartOpen,
     updateCartQty,
@@ -88,7 +86,6 @@ export function CartDrawer() {
                 </div>
                 <div className="p-3.5 space-y-3 divide-y divide-gray-100">
                   {items.map((item) => {
-                    const prod = PRODUCTS_BY_ID.get(item.productId);
                     return (
                       <div
                         key={item.offerId}
@@ -96,7 +93,7 @@ export function CartDrawer() {
                       >
                         <div className="flex-1 min-w-0">
                           <p className="font-heading font-semibold text-xs text-[#08264B] truncate">
-                            {prod ? prod.name : item.productId}
+                            {item.productName ?? item.productId}
                           </p>
                           <p className="text-[11px] text-[#6B7280]">
                             {formatLkr(item.unitPriceLkr)} each
@@ -134,13 +131,24 @@ export function CartDrawer() {
 
         <div className="p-5 border-t border-gray-200 bg-gray-50 space-y-3">
           <div className="flex justify-between text-xs text-[#6B7280]">
-            <span>Islandwide Courier Delivery</span>
-            <span>{cart.length > 0 ? formatLkr(DELIVERY_FEE_LKR, 2) : 'LKR 0.00'}</span>
+            <span>Delivery Estimate (from Colombo)</span>
+            <span>
+              {cart.length > 0
+                ? formatLkr(
+                    getDistrictDeliveryQuote('Colombo', grouped.size)?.totalDeliveryFeeLkr ??
+                      450,
+                    2
+                  )
+                : 'LKR 0.00'}
+            </span>
           </div>
           <div className="flex justify-between font-heading font-bold text-base text-[#08264B]">
-            <span>Total Payable</span>
-            <span>{formatLkr(cartTotalLkr, 2)}</span>
+            <span>Parts Subtotal</span>
+            <span>{formatLkr(cartSubtotalLkr, 2)}</span>
           </div>
+          <p className="text-[11px] text-[#6B7280]">
+            Exact district courier fee and delivery dates are calculated at checkout.
+          </p>
           {cart.length > 0 ? (
             <Link
               href="/checkout"

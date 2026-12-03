@@ -24,6 +24,7 @@ export const checkoutFormSchema = z
       .trim()
       .transform(normalizeSlPhone)
       .refine((v) => SL_PHONE_REGEX.test(v), 'Enter a valid Sri Lankan mobile (e.g., 077 123 4567)'),
+    email: z.string().trim().email('Enter a valid email address').optional().or(z.literal('')),
     district: z.string().trim().min(2, 'Select a delivery district'),
     address: z.string().trim().min(8, 'Enter your complete street delivery address'),
     paymentMethod: z.enum(['BANK_SLIP', 'COD']),
@@ -84,11 +85,29 @@ export const garageVehicleSchema = z.object({
 
 export type GarageVehicleInput = z.infer<typeof garageVehicleSchema>;
 
+export const supportCategories = [
+  'Cancellation request', 'Return request', 'Exchange request', 'Refund request',
+  'Bank slip question', 'Delivery issue', 'Wrong or damaged part', 'Warranty claim', 'Fitment question',
+] as const;
+
 export const supportTicketSchema = z.object({
-  orderNumber: z.string().trim().min(5, 'Enter a valid order number (e.g., ORD-2026-8841)'),
-  category: z.string().trim().min(2, 'Select an issue category'),
-  description: z.string().trim().min(10, 'Provide at least 10 characters describing your request'),
+  orderNumber: z.string().trim().max(100).optional(),
+  orderKey: z.string().uuid().optional(),
+  orderItemId: z.string().min(1).max(100).optional(),
+  customerEmail: z.string().trim().email('Enter a valid email address').optional().or(z.literal('')),
+  category: z.enum(supportCategories),
+  description: z.string().trim().min(10, 'Describe your request using at least 10 characters').max(2000),
+}).superRefine((data, ctx) => {
+  if (data.category !== 'Fitment question' && !data.orderNumber) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['orderNumber'], message: 'Open My Orders on the device used at checkout and select the order.' });
+  }
+  if (data.orderItemId && !data.orderNumber) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['orderItemId'], message: 'Select an item from your order.' });
+  }
 });
+
+export const supportReplySchema = z.string().trim().min(2).max(2000);
+export const supportStatusSchema = z.enum(['OPEN', 'IN_REVIEW', 'WAITING_FOR_CUSTOMER', 'RESOLVED']);
 
 export const customerLoginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
@@ -104,6 +123,53 @@ export const customerRegisterSchema = z.object({
     .refine((v) => SL_PHONE_REGEX.test(v), 'Enter a valid Sri Lankan mobile (e.g., 077 123 4567)'),
   email: z.string().trim().email('Enter a valid email address'),
   password: z.string().min(8, 'Password must be at least 8 characters'),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address'),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().regex(/^[0-9a-f]{64}$/, 'Invalid or expired reset link'),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password'),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+});
+
+export const savedAddressSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().trim().min(1, 'Enter an address label (e.g., Home, Garage)').max(40),
+  recipientName: z.string().trim().min(2, 'Enter recipient name').max(150),
+  phone: z
+    .string()
+    .trim()
+    .transform(normalizeSlPhone)
+    .refine((v) => SL_PHONE_REGEX.test(v), 'Enter a valid Sri Lankan mobile (e.g., 077 123 4567)'),
+  district: z.string().trim().min(2, 'Select a delivery district').max(60),
+  address: z.string().trim().min(8, 'Enter complete street address').max(500),
+  postalCode: z.string().trim().max(20).optional(),
+  isDefault: z.boolean().default(false),
+});
+
+export const accountProfileSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your full name').max(150).optional(),
+  phone: z
+    .string()
+    .trim()
+    .transform(normalizeSlPhone)
+    .refine((v) => SL_PHONE_REGEX.test(v), 'Enter a valid Sri Lankan mobile (e.g., 077 123 4567)')
+    .optional(),
+  savedAddresses: z.array(savedAddressSchema).max(10).optional(),
+});
+
+export const slipReplacementSchema = z.object({
+  orderNumber: z.string().trim().min(4).max(100),
+  trackingKey: z.string().uuid().optional(),
+  bankReference: z.string().trim().min(4, 'Enter your Bank Transfer Reference / Transaction ID (min 4 chars)').max(100),
+  slipFileName: z.string().trim().min(1, 'Upload your replacement bank slip').max(255),
 });
 
 export const merchantApplySchema = z.object({

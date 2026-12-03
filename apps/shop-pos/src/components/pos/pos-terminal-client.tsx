@@ -118,6 +118,8 @@ export function PosTerminalClient({
 
   // Operational State
   const [submitting, setSubmitting] = useState(false);
+  const checkoutInFlight = useRef(false);
+  const checkoutAttempt = useRef<{ body: string; key: string } | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -193,6 +195,10 @@ export function PosTerminalClient({
   );
 
   async function addItemToBill(item: ShopStockItem) {
+    if (item.counterRetailPriceLkr <= 0) {
+      setFeedback({ type: 'error', message: `Ask the shop owner to set a counter price for ${item.sku}.` });
+      return;
+    }
     const avail = getWalkInAvailable(item);
     if (avail <= 0) {
       setFeedback({
@@ -490,6 +496,7 @@ export function PosTerminalClient({
 
   // Checkout Handler
   const handleCheckout = useCallback(async () => {
+    if (checkoutInFlight.current) return;
     if (cart.length === 0) return;
     if (totalDiscountLkr > subtotalLkr) {
       setFeedback({
@@ -510,28 +517,36 @@ export function PosTerminalClient({
       return;
     }
 
+    checkoutInFlight.current = true;
     setSubmitting(true);
     setFeedback(null);
 
     try {
+      const body = JSON.stringify({
+        customerName: customerName.trim() || 'Walk-In Customer',
+        customerPhone: customerPhone.trim() || undefined,
+        vehicleReg: vehicleReg.trim() || undefined,
+        paymentMode,
+        discountLkr: billDiscountLkr,
+        amountTenderedLkr: tenderedAmount,
+        printFormat: defaultPrintFormat,
+        ownerPin: ownerPin.trim() || undefined,
+        lines: cart.map((c) => ({
+          stockItemId: c.stockItem.id,
+          qty: c.qty,
+          discountLkr: c.lineDiscountLkr || 0,
+        })),
+      });
+      if (checkoutAttempt.current?.body !== body) {
+        checkoutAttempt.current = { body, key: crypto.randomUUID() };
+      }
       const response = await fetch('/api/v1/pos/checkout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerName: customerName.trim() || 'Walk-In Customer',
-          customerPhone: customerPhone.trim() || undefined,
-          vehicleReg: vehicleReg.trim() || undefined,
-          paymentMode,
-          discountLkr: totalDiscountLkr,
-          amountTenderedLkr: tenderedAmount,
-          printFormat: defaultPrintFormat,
-          ownerPin: ownerPin.trim() || undefined,
-          lines: cart.map((c) => ({
-            stockItemId: c.stockItem.id,
-            qty: c.qty,
-            discountLkr: c.lineDiscountLkr || 0,
-          })),
-        }),
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': checkoutAttempt.current.key,
+        },
+        body,
       });
 
       const payload = (await response.json()) as {
@@ -549,6 +564,7 @@ export function PosTerminalClient({
         return;
       }
 
+      checkoutAttempt.current = null;
       if (payload.updatedStock) {
         const updatedMap = new Map(
           payload.updatedStock.map((item) => [item.id, item])
@@ -580,11 +596,13 @@ export function PosTerminalClient({
       });
       refreshStockSnapshot();
     } finally {
+      checkoutInFlight.current = false;
       setSubmitting(false);
     }
   }, [
     cart,
     totalDiscountLkr,
+    billDiscountLkr,
     subtotalLkr,
     paymentMode,
     tenderedAmount,

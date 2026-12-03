@@ -1,11 +1,11 @@
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
-import { getDashboardSummary } from '@/server/services/tenant-store';
+import { getDashboardSummary } from '@/server/services/persistent-pos';
 
 export async function GET() {
   const auth = await requireShopSession();
   if (auth.errorResponse) return auth.errorResponse;
 
-  const summary = getDashboardSummary(auth.session.shopId);
+  const summary = await getDashboardSummary(auth.session.shopId);
   if (!summary) {
     return noStoreJson({ error: 'Partner shop not found' }, 404);
   }

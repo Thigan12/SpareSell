@@ -123,6 +123,17 @@ export default function GaragePage() {
         </Card>
       ) : null}
 
+      {garageVehicles.length === 0 ? (
+        <Card className="p-8 text-center space-y-3">
+          <p className="text-sm font-semibold text-[#08264B]">
+            No vehicles saved in My Garage yet.
+          </p>
+          <p className="text-xs text-[#6B7280]">
+            Add your vehicle registration and chassis number above to filter
+            compatible spare parts in one click.
+          </p>
+        </Card>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {garageVehicles.map((vehicle) => (
           <Card key={vehicle.id} className="flex flex-col justify-between space-y-5">
@@ -178,6 +189,7 @@ export default function GaragePage() {
           </Card>
         ))}
       </div>
+      )}
     </div>
   );
 }

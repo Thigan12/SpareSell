@@ -1,7 +1,8 @@
+import { posFailure } from '@/server/services/persistent-pos';
 import { NextRequest } from 'next/server';
 import { stockAdjustmentSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
-import { adjustStockItemQty } from '@/server/services/tenant-store';
+import { adjustStockItemQty } from '@/server/services/persistent-pos';
 
 export async function POST(
   request: NextRequest,
@@ -25,7 +26,7 @@ export async function POST(
       );
     }
 
-    const result = adjustStockItemQty(
+    const result = await adjustStockItemQty(
       auth.session.shopId,
       id,
       parsed.data,
@@ -38,7 +39,8 @@ export async function POST(
     }
 
     return noStoreJson(result.data, 200);
-  } catch {
-    return noStoreJson({ error: 'Invalid JSON payload' }, 400);
+  } catch (error) {
+    const failure = posFailure(error);
+    return noStoreJson({ error: failure.error }, failure.status);
   }
 }

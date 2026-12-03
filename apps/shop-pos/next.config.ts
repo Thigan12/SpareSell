@@ -4,7 +4,7 @@ import { PHASE_DEVELOPMENT_SERVER } from 'next/constants';
 export default function createNextConfig(phase: string): NextConfig {
   return {
     distDir: phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next',
-    transpilePackages: ['@sparesell/shared', '@sparesell/ui'],
+    transpilePackages: ['@sparesell/shared', '@sparesell/ui', '@sparesell/database'],
     images: {
       formats: ['image/webp'],
     },

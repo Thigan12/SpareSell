@@ -97,6 +97,12 @@ const NAV_ITEMS: NavItem[] = [
     allowedRoles: ['SUPER_ADMIN', 'CATALOG_CURATOR', 'FINANCE_AUDITOR'],
   },
   {
+    label: 'Support Cases',
+    href: '/support-cases',
+    icon: <FileText className="w-5 h-5" />,
+    allowedRoles: ['SUPER_ADMIN'],
+  },
+  {
     label: 'System Audit Log',
     href: '/audit-logs',
     icon: <History className="w-5 h-5" />,

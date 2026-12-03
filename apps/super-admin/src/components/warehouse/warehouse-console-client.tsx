@@ -7,7 +7,6 @@ import {
   ArrowRight,
   Barcode,
   Boxes,
-  Check,
   CheckCircle2,
   Clock,
   Edit,
@@ -78,10 +77,9 @@ export function WarehouseConsoleClient({
   // Manifest Batch Generator State
   const [showManifestModal, setShowManifestModal] = React.useState(false);
   const [selectedCourier, setSelectedCourier] = React.useState('Koombiyo Delivery');
-  const [selectedSubOrders, setSelectedSubOrders] = React.useState<string[]>([
-    'sub-8891-cgm',
-    'sub-8891-jas',
-  ]);
+  const [selectedSubOrders, setSelectedSubOrders] = React.useState<string[]>([]);
+  const [eligibleSubOrders, setEligibleSubOrders] = React.useState<Array<{ id: string; subOrderNumber: string }>>([]);
+  const [loadingEligible, setLoadingEligible] = React.useState(false);
   const [generating, setGenerating] = React.useState(false);
 
   // Pagination State
@@ -230,6 +228,24 @@ export function WarehouseConsoleClient({
     }
   }
 
+  async function openManifest() {
+    setSelectedSubOrders([]);
+    setEligibleSubOrders([]);
+    setLoadingEligible(true);
+    setShowManifestModal(true);
+    try {
+      const response = await fetch('/api/v1/warehouse/batches');
+      if (!response.ok) throw new Error('Could not load eligible sub-orders');
+      const data = await response.json();
+      setEligibleSubOrders(data.eligibleSubOrders);
+    } catch {
+      setFeedback({ type: 'error', message: 'Could not load eligible sub-orders' });
+      setShowManifestModal(false);
+    } finally {
+      setLoadingEligible(false);
+    }
+  }
+
   // Handle Create Courier Manifest
   async function handleCreateManifest(e: React.FormEvent) {
     e.preventDefault();
@@ -261,6 +277,23 @@ export function WarehouseConsoleClient({
       setFeedback({ type: 'error', message: err.message ?? 'Manifest generation error' });
     } finally {
       setGenerating(false);
+    }
+  }
+
+  async function handleDispatchBatch(batchId: string) {
+    setFeedback(null);
+    try {
+      const response = await fetch('/api/v1/warehouse/batches', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? 'Dispatch failed');
+      setBatches((current) => current.map((batch) => batch.id === batchId ? data.batch : batch));
+      setFeedback({ type: 'success', message: 'Batch dispatched.' });
+    } catch (error) {
+      setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Dispatch failed' });
     }
   }
 
@@ -336,7 +369,7 @@ export function WarehouseConsoleClient({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowManifestModal(true)}
+            onClick={() => void openManifest()}
             className="px-4 py-2 rounded-xl bg-brandNavy hover:bg-brandNavyDark text-white font-heading font-bold text-xs transition-colors flex items-center gap-1.5 shadow-md"
           >
             <FileText className="w-3.5 h-3.5 text-blue-200" />
@@ -638,7 +671,7 @@ export function WarehouseConsoleClient({
 
               <button
                 type="button"
-                onClick={() => setShowManifestModal(true)}
+                onClick={() => void openManifest()}
                 className="px-3.5 py-1.5 rounded-lg bg-brandNavy text-white font-heading font-bold text-xs"
               >
                 + New Manifest
@@ -684,6 +717,12 @@ export function WarehouseConsoleClient({
                     </div>
 
                     <div className="flex items-center gap-3">
+                      {!isDispatched && (
+                        <button type="button" onClick={() => void handleDispatchBatch(batch.id)}
+                          className="rounded-lg border border-slateBorder px-3 py-1.5 text-xs font-bold">
+                          Mark dispatched
+                        </button>
+                      )}
                       {batch.manifestPdfUrl && (
                         <a
                           href={batch.manifestPdfUrl}
@@ -692,7 +731,7 @@ export function WarehouseConsoleClient({
                           className="px-3 py-1.5 rounded-lg border border-slateBorder text-slate-700 hover:bg-slate-50 font-heading font-bold text-xs flex items-center gap-1.5"
                         >
                           <Printer className="w-3.5 h-3.5" />
-                          <span>Print Manifest</span>
+                          <span>Open Manifest</span>
                         </a>
                       )}
                     </div>
@@ -924,11 +963,19 @@ export function WarehouseConsoleClient({
                   Included Sub-Orders ({selectedSubOrders.length} Parcels)
                 </label>
                 <div className="p-3 rounded-lg bg-slateCanvas border border-slateBorder font-mono text-xs text-slate-700 space-y-1 max-h-32 overflow-y-auto">
-                  {selectedSubOrders.map((sub) => (
-                    <div key={sub} className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>{sub}</span>
-                    </div>
+                  {loadingEligible && <p>Loading sub-orders…</p>}
+                  {!loadingEligible && eligibleSubOrders.length === 0 && <p>No sub-orders ready for a batch.</p>}
+                  {eligibleSubOrders.map((sub) => (
+                    <label key={sub.id} className="flex items-center gap-2">
+                      <input type="checkbox" checked={selectedSubOrders.includes(sub.id)}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setSelectedSubOrders((ids) => checked
+                            ? [...ids, sub.id]
+                            : ids.filter((id) => id !== sub.id));
+                        }} />
+                      {sub.subOrderNumber}
+                    </label>
                   ))}
                 </div>
               </div>
@@ -944,7 +991,7 @@ export function WarehouseConsoleClient({
 
                 <button
                   type="submit"
-                  disabled={generating}
+                  disabled={generating || selectedSubOrders.length === 0}
                   className="px-5 py-2 rounded-lg bg-brandNavy hover:bg-brandNavyDark text-white text-xs font-heading font-bold transition-all shadow-md disabled:opacity-50"
                 >
                   {generating ? 'Generating...' : 'Generate Manifest PDF'}

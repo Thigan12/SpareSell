@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { orderPaymentStore } from '@/server/services/order-payment-store';
+import { getLiveSlip, getLiveOrder } from '@/server/services/live-orders';
 
 export async function GET(
   request: NextRequest,
@@ -15,7 +15,7 @@ export async function GET(
   }
 
   const { id } = await params;
-  const slip = orderPaymentStore.getSlipById(id);
+  const slip = await getLiveSlip(id);
   if (!slip) {
     return NextResponse.json(
       { error: 'Bank slip record not found' },
@@ -23,7 +23,7 @@ export async function GET(
     );
   }
 
-  const order = orderPaymentStore.getOrderById(slip.orderId);
+  const order = await getLiveOrder(slip.orderId);
 
   return NextResponse.json({
     slip,

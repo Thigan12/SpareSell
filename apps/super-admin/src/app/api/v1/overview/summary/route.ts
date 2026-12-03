@@ -13,6 +13,6 @@ export async function GET(request: NextRequest) {
     return auth.errorResponse;
   }
 
-  const data = getOverviewSummaryData();
+  const data = await getOverviewSummaryData();
   return NextResponse.json(data);
 }

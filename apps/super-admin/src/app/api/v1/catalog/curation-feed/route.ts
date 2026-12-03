@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { catalogStore } from '@/server/services/catalog-store';
+import { dismissLiveFeed, linkLiveFeed, listLiveFeed } from '@/server/services/live-curation';
 
 export async function GET(request: NextRequest) {
   const auth = authenticateAdminApi(request, ['SUPER_ADMIN', 'CATALOG_CURATOR']);
@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const status = searchParams.get('status') ?? undefined;
 
-  const items = catalogStore.getRawFeed({ status });
+  const items = await listLiveFeed(status);
   return NextResponse.json({ items, total: items.length });
 }
 
@@ -23,18 +23,23 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const { id, action } = body ?? {};
+    const { feedItemId: id, action } = body ?? {};
 
-    if (!id) {
+    if (typeof id !== 'string' || !id) {
       return NextResponse.json({ error: 'Feed item ID is required' }, { status: 400 });
     }
 
-    if (action === 'DISMISS') {
-      const ok = catalogStore.dismissRawFeedItem(id);
-      return NextResponse.json({ success: ok });
+    if (action === 'LINK' && typeof body.productId === 'string') {
+      await linkLiveFeed(id, body.productId, auth.user);
+      return NextResponse.json({ success: true });
     }
 
-    return NextResponse.json({ success: true, message: 'Processed feed item' });
+    if (action === 'DISMISS') {
+      const ok = await dismissLiveFeed(id);
+      return NextResponse.json(ok ? { success: true } : { error: 'Feed item is no longer pending' }, { status: ok ? 200 : 409 });
+    }
+
+    return NextResponse.json({ error: 'Unsupported feed action' }, { status: 400 });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Invalid request payload' },

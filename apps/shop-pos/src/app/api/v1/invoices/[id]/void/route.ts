@@ -1,7 +1,8 @@
+import { posFailure } from '@/server/services/persistent-pos';
 import { NextRequest } from 'next/server';
 import { voidInvoiceSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
-import { voidPosInvoice } from '@/server/services/tenant-store';
+import { voidPosInvoice } from '@/server/services/persistent-pos';
 
 interface Context {
   params: Promise<{ id: string }>;
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest, context: Context) {
       );
     }
 
-    const result = voidPosInvoice(
+    const result = await voidPosInvoice(
       auth.session.shopId,
       id,
       parsed.data.reason,
@@ -38,7 +39,8 @@ export async function POST(request: NextRequest, context: Context) {
     }
 
     return noStoreJson(result.data);
-  } catch {
-    return noStoreJson({ error: 'Invalid JSON payload' }, 400);
+  } catch (error) {
+    const failure = posFailure(error);
+    return noStoreJson({ error: failure.error }, failure.status);
   }
 }

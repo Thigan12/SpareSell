@@ -33,12 +33,14 @@ import {
   SectionHeading,
   Select,
 } from '@sparesell/ui';
+import { InvoiceReturnForm } from './invoice-return-form';
 import { InvoicePrintModal } from './invoice-print-modal';
 
 interface InvoicesListClientProps {
   shopId: string;
   shopName: string;
   initialInvoices: PosInvoice[];
+  canManageReturns: boolean;
 }
 
 type DateFilterOption = 'ALL' | 'TODAY' | 'YESTERDAY' | 'LAST_7_DAYS' | 'THIS_MONTH';
@@ -47,8 +49,10 @@ export function InvoicesListClient({
   shopId,
   shopName,
   initialInvoices,
+  canManageReturns,
 }: InvoicesListClientProps) {
   const [invoices, setInvoices] = useState<PosInvoice[]>(initialInvoices);
+  const [returnInvoice, setReturnInvoice] = useState<PosInvoice | null>(null);
   const [search, setSearch] = useState('');
   const [paymentFilter, setPaymentFilter] = useState<'ALL' | PosPaymentMode>('ALL');
   const [dateFilter, setDateFilter] = useState<DateFilterOption>('ALL');
@@ -62,7 +66,7 @@ export function InvoicesListClient({
   const [voidModalOpen, setVoidModalOpen] = useState(false);
   const [invoiceToVoid, setInvoiceToVoid] = useState<PosInvoice | null>(null);
   const [voidReason, setVoidReason] = useState('');
-  const [restoreStock, setRestoreStock] = useState(true);
+  const [restoreStock, setRestoreStock] = useState(false);
   const [voiding, setVoiding] = useState(false);
   const [voidError, setVoidError] = useState<string | null>(null);
 
@@ -138,7 +142,7 @@ export function InvoicesListClient({
   function openVoidModal(inv: PosInvoice) {
     setInvoiceToVoid(inv);
     setVoidReason('');
-    setRestoreStock(true);
+    setRestoreStock(false);
     setVoidError(null);
     setVoidModalOpen(true);
   }
@@ -361,6 +365,9 @@ export function InvoicesListClient({
                           Disc: -{formatLkr(inv.discountLkr)}
                         </div>
                       )}
+                      {!!inv.returns?.length && (
+                        <p className="text-[10px] text-slate-600">Returned {formatLkr(inv.returns.reduce((sum, item) => sum + item.refundLkr, 0))}</p>
+                      )}
                       {inv.voided && (
                         <div className="text-[10px] text-red-600 line-clamp-1" title={inv.voidReason}>
                           Voided: {inv.voidReason}
@@ -377,7 +384,13 @@ export function InvoicesListClient({
                           <Printer className="h-3.5 w-3.5" />
                           <span>Print</span>
                         </Button>
-                        {!inv.voided && (
+                        {canManageReturns && !inv.voided && inv.lines.some((line) =>
+                          (inv.returns ?? []).flatMap((entry) => entry.lines).filter((entry) => entry.stockItemId === line.stockItemId)
+                            .reduce((sum, entry) => sum + entry.qty, 0) < line.qty
+                        ) && (
+                          <Button variant="outline" size="sm" onClick={() => setReturnInvoice(inv)}>Return items</Button>
+                        )}
+                        {canManageReturns && !inv.voided && !inv.returns?.length && (
                           <button
                             type="button"
                             onClick={() => openVoidModal(inv)}
@@ -442,6 +455,13 @@ export function InvoicesListClient({
         invoice={selectedInvoice}
         onClose={() => setSelectedInvoice(null)}
       />
+
+      {returnInvoice && (
+        <InvoiceReturnForm invoice={returnInvoice} onClose={() => setReturnInvoice(null)} onSaved={(invoice) => {
+          setInvoices((current) => current.map((item) => item.id === invoice.id ? invoice : item));
+          setReturnInvoice(null);
+        }} />
+      )}
 
       {/* Void Invoice Confirmation Modal */}
       {voidModalOpen && invoiceToVoid && (
@@ -520,7 +540,7 @@ export function InvoicesListClient({
                   onChange={(e) => setRestoreStock(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
                 />
-                <span>Automatically restore item quantities back to inventory</span>
+                <span>I checked the returned items and confirmed they can go back into stock</span>
               </label>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
@@ -640,6 +660,7 @@ export function InvoicesListClient({
                       </span>
                       <div className="mt-1 text-lg font-black text-slate-900">
                         Rs. {zReport.netSalesLkr.toLocaleString()}
+                        {Boolean(zReport.refundsLkr) && <span className="block text-[11px]">Refunds: {formatLkr(zReport.refundsLkr ?? 0)}</span>}
                       </div>
                     </div>
                   </div>

@@ -2,7 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { SettingsClient } from '@/components/layout/settings-client';
 import { getServerShopSession } from '@/server/auth/session';
-import { getShopProfile } from '@/server/services/tenant-store';
+import { getShopProfile } from '@/server/services/persistent-pos';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +12,7 @@ export default async function SettingsPage() {
     redirect('/login');
   }
 
-  const shop = getShopProfile(session.shopId);
+  const shop = await getShopProfile(session.shopId);
   if (!shop) {
     redirect('/login');
   }

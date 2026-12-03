@@ -434,6 +434,7 @@ class OrderPaymentStore {
 
     // 3. Release reserved stock & transition sub-orders
     order.subOrders.forEach((sub) => {
+      if (sub.status !== 'PENDING_APPROVAL') return;
       sub.status = 'ROUTED_TO_SHOP';
       sub.updatedAt = now;
     });
@@ -542,6 +543,7 @@ class OrderPaymentStore {
     order.updatedAt = now;
 
     order.subOrders.forEach((sub) => {
+      if (sub.status !== 'PENDING_APPROVAL') return;
       sub.status = 'ROUTED_TO_SHOP';
       sub.updatedAt = now;
     });
@@ -599,6 +601,31 @@ class OrderPaymentStore {
     return this.orders.find((o) => o.orderNumber === orderNumber) ?? null;
   }
 
+  public validateSubOrderTransition(subOrderId: string, status: AdminSubOrder['status']): void {
+    const transitions: Record<AdminSubOrder['status'], AdminSubOrder['status'][]> = {
+      PENDING_APPROVAL: ['CANCELLED'],
+      ROUTED_TO_SHOP: ['PACKING', 'CANCELLED'],
+      PACKING: ['READY_FOR_COURIER', 'CANCELLED'],
+      READY_FOR_COURIER: ['CROSS_DOCK_TRANSIT', 'DISPATCHED', 'CANCELLED'],
+      CROSS_DOCK_TRANSIT: ['AT_CENTRAL_HUB'],
+      AT_CENTRAL_HUB: ['READY_FOR_COURIER', 'DISPATCHED'],
+      DISPATCHED: ['DELIVERED'],
+      DELIVERED: [],
+      CANCELLED: [],
+    };
+    for (const order of this.orders) {
+      const sub = order.subOrders.find((entry) => entry.id === subOrderId);
+      if (!sub) continue;
+      const approved = ['SLIP_APPROVED', 'COD_CONFIRMED', 'PAID_ONLINE'].includes(order.paymentStatus);
+      if ((!approved && status !== 'CANCELLED') ||
+          (sub.status !== status && !transitions[sub.status].includes(status))) {
+        throw new Error(`Cannot move sub-order from ${sub.status} to ${status}`);
+      }
+      return;
+    }
+    throw new Error(`Sub-order ${subOrderId} not found`);
+  }
+
   public updateSubOrderStatus(
     subOrderId: string,
     newStatus: AdminSubOrder['status'],
@@ -607,10 +634,12 @@ class OrderPaymentStore {
     courierPartner?: string,
     waybillCode?: string
   ): AdminSubOrder {
+    this.validateSubOrderTransition(subOrderId, newStatus);
     for (const order of this.orders) {
       const sub = order.subOrders.find((s) => s.id === subOrderId);
       if (sub) {
         const prevStatus = sub.status;
+        const previousWaybill = sub.waybillCode;
         sub.status = newStatus;
         sub.updatedAt = new Date().toISOString();
         if (courierPartner) sub.courierPartner = courierPartner;
@@ -625,7 +654,7 @@ class OrderPaymentStore {
           ipAddress,
           diff: {
             status: { before: prevStatus, after: newStatus },
-            waybillCode: { before: sub.waybillCode, after: waybillCode },
+            ...(waybillCode ? { waybillCode: { before: previousWaybill, after: waybillCode } } : {}),
           },
         });
 

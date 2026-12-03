@@ -54,6 +54,7 @@ export const shopLoginSchema = z.object({
 
 export const createStockItemSchema = z
   .object({
+    manufacturerPartNumber: z.string().trim().min(1).max(100).optional(),
     sku: z
       .string()
       .trim()
@@ -116,6 +117,8 @@ export const createStockItemSchema = z
 
 export const updateStockItemSchema = z
   .object({
+    barcode: z.string().trim().min(1).max(60).optional(),
+    expectedStockQty: z.number().int().nonnegative().optional(),
     rackLocation: z.string().trim().min(1).max(30).optional(),
     vehicleFitmentSummary: z.string().trim().min(3).max(160).optional(),
     stockQty: z
@@ -364,7 +367,7 @@ export const updateCustomerSchema = z
 
 export const voidInvoiceSchema = z.object({
   reason: z.string().trim().min(4, 'Reason for void/return must be at least 4 characters').max(200),
-  restoreStock: z.boolean().optional().default(true),
+  restoreStock: z.boolean().optional().default(false),
 });
 
 export const parkBillSchema = z.object({
@@ -401,4 +404,16 @@ export const createSupplierSchema = z.object({
     .optional()
     .or(z.literal('')),
   address: z.string().trim().max(160).optional(),
+});
+
+export const posReturnSchema = z.object({
+  preview: z.boolean().optional(),
+  requestId: z.string().uuid(),
+  reason: z.string().trim().min(5).max(300),
+  reference: z.string().trim().min(3).max(100).optional(),
+  lines: z.array(z.object({
+    stockItemId: z.string().min(1).max(150),
+    qty: z.number().int().min(1).max(1000),
+    restock: z.boolean().default(false),
+  })).min(1).max(100),
 });

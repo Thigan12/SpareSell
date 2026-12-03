@@ -14,7 +14,7 @@ interface OverviewPageProps {
 export default async function OverviewPage({ searchParams }: OverviewPageProps) {
   const session = await requireAdminSession();
   const params = searchParams ? await searchParams : {};
-  const initialData = getOverviewSummaryData();
+  const initialData = await getOverviewSummaryData();
 
   return (
     <OverviewDashboardClient

@@ -10,14 +10,24 @@ import {
   Building2,
   FileText,
   Lock,
+  MapPin,
+  Package,
+  Truck,
   UploadCloud,
 } from 'lucide-react';
 import {
   COD_MAX_ORDER_LKR,
+  checkPartFitment,
   checkoutFormSchema,
   formatLkr,
+  getDistrictDeliveryQuote,
+  readVehicleSelection,
+  SUPPORTED_DISTRICTS,
   validateBankSlipFile,
+  type CartItem,
+  type CustomerOrder,
   type PaymentMethod,
+  type SavedAddress,
 } from '@sparesell/shared';
 import {
   AlertBanner,
@@ -30,37 +40,178 @@ import {
   Textarea,
   getButtonClasses,
 } from '@sparesell/ui';
-import {
-  PRODUCTS_BY_ID,
-  useMarketplace,
-} from '@/components/cart/marketplace-context';
-import {
-  DELIVERY_FEE_LKR,
-  SPARESELL_BANK_ACCOUNTS,
-  SRI_LANKA_DISTRICTS,
-} from '@/lib/mock-data';
+import { useMarketplace } from '@/components/cart/marketplace-context';
+
+const bankAccount = {
+  bankName: process.env.NEXT_PUBLIC_SPARESELL_BANK_NAME,
+  branch: process.env.NEXT_PUBLIC_SPARESELL_BANK_BRANCH,
+  accountName: process.env.NEXT_PUBLIC_SPARESELL_BANK_ACCOUNT_NAME,
+  accountNumber: process.env.NEXT_PUBLIC_SPARESELL_BANK_ACCOUNT_NUMBER,
+  swiftCode: process.env.NEXT_PUBLIC_SPARESELL_BANK_SWIFT,
+};
+const bankAvailable = Boolean(
+  bankAccount.bankName && bankAccount.accountName && bankAccount.accountNumber
+);
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { cart, cartSubtotalLkr, cartTotalLkr, placeOrder, showToast } =
-    useMarketplace();
+  const {
+    cart,
+    cartSubtotalLkr,
+    recordOrder,
+    showToast,
+    activeVehicleFilter,
+    replaceCart,
+  } = useMarketplace();
 
-  const [fullName, setFullName] = React.useState('Kasun Perera');
-  const [phone, setPhone] = React.useState('077 450 9920');
+  const [fullName, setFullName] = React.useState('');
+  const [phone, setPhone] = React.useState('');
+  const [email, setEmail] = React.useState('');
   const [district, setDistrict] = React.useState<string>('Colombo');
-  const [address, setAddress] = React.useState(
-    '42/B Galle Road, Dehiwala, Colombo'
-  );
+  const [address, setAddress] = React.useState('');
+  const [savedAddresses, setSavedAddresses] = React.useState<SavedAddress[]>([]);
   const [paymentMethod, setPaymentMethod] =
-    React.useState<PaymentMethod>('BANK_SLIP');
+    React.useState<PaymentMethod>('COD');
   const [bankReference, setBankReference] = React.useState('');
+  const [slipFile, setSlipFile] = React.useState<File | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
+  const inFlight = React.useRef(false);
+  const attempt = React.useRef<{
+    fingerprint: string;
+    file: File | null;
+    key: string;
+  } | null>(null);
   const [slipFileName, setSlipFileName] = React.useState('');
   const [slipPreviewUrl, setSlipPreviewUrl] = React.useState<string | null>(null);
   const [slipIsPdf, setSlipIsPdf] = React.useState(false);
   const [fileError, setFileError] = React.useState<string>('');
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
-  const codEligible = cartTotalLkr <= COD_MAX_ORDER_LKR;
+  const [review, setReview] = React.useState<{
+    from: CartItem[];
+    to: CartItem[];
+    notes: string[];
+  }>();
+  const [checkingCart, setCheckingCart] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch('/api/v1/account')
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          account?: {
+            email: string;
+            fullName: string;
+            phone: string;
+            savedAddresses: SavedAddress[];
+          };
+        };
+        if (!active || !data.account) return;
+        const acc = data.account;
+        setEmail((prev) => prev || acc.email);
+        setSavedAddresses(acc.savedAddresses);
+        const preferred =
+          acc.savedAddresses.find((a) => a.isDefault) ?? acc.savedAddresses[0];
+        if (preferred) {
+          setFullName((prev) => prev || preferred.recipientName);
+          setPhone((prev) => prev || preferred.phone);
+          setDistrict(preferred.district);
+          setAddress((prev) => prev || preferred.address);
+        } else {
+          setFullName((prev) => prev || acc.fullName);
+          setPhone((prev) => prev || acc.phone);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const parcelGroups = React.useMemo(() => {
+    const map = new Map<string, CartItem[]>();
+    for (const item of cart) {
+      const list = map.get(item.shopName) ?? [];
+      list.push(item);
+      map.set(item.shopName, list);
+    }
+    return Array.from(map.entries()).map(([shopName, items], idx) => ({
+      parcelNumber: idx + 1,
+      shopName,
+      items,
+      subtotalLkr: items.reduce((s, item) => s + item.unitPriceLkr * item.qty, 0),
+    }));
+  }, [cart]);
+
+  const deliveryQuote =
+    getDistrictDeliveryQuote(district, Math.max(1, parcelGroups.length)) ??
+    getDistrictDeliveryQuote('Colombo', Math.max(1, parcelGroups.length))!;
+  const deliveryFeeLkr = cart.length > 0 ? deliveryQuote.totalDeliveryFeeLkr : 0;
+  const orderTotalLkr = cartSubtotalLkr + deliveryFeeLkr;
+
+  async function reviewCart() {
+    const current = cart;
+    setCheckingCart(true);
+    try {
+      const response = await fetch('/api/v1/cart/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ offerIds: current.map((item) => item.offerId) }),
+      });
+      const result = (await response.json()) as {
+        offers?: Array<{
+          id: string;
+          productId: string;
+          stockQty: number;
+          unitPriceLkr: number;
+        }>;
+        error?: string;
+      };
+      if (!response.ok || !result.offers) {
+        throw new Error(result.error ?? 'Could not check cart');
+      }
+      const notes: string[] = [];
+      const updated = current.flatMap((item) => {
+        const offer = result.offers!.find(
+          (entry) => entry.id === item.offerId && entry.productId === item.productId
+        );
+        const name = item.productName ?? item.productId;
+        if (!offer || offer.stockQty <= 0) {
+          notes.push(`${name} is unavailable and will be removed.`);
+          return [];
+        }
+        const qty = Math.min(item.qty, offer.stockQty, 100);
+        if (qty !== item.qty) {
+          notes.push(`${name}: quantity changes from ${item.qty} to ${qty}.`);
+        }
+        if (offer.unitPriceLkr !== item.unitPriceLkr) {
+          notes.push(
+            `${name}: unit price changes from ${formatLkr(
+              item.unitPriceLkr
+            )} to ${formatLkr(offer.unitPriceLkr)}.`
+          );
+        }
+        return [{ ...item, qty, unitPriceLkr: offer.unitPriceLkr }];
+      });
+      setReview({ from: current, to: updated, notes });
+    } catch (error) {
+      setErrors({
+        form: error instanceof Error ? error.message : 'Could not check cart',
+      });
+    } finally {
+      setCheckingCart(false);
+    }
+  }
+
+  const selectedVehicle = readVehicleSelection(activeVehicleFilter);
+  const hasFitmentConflict = cart.some(
+    (item) =>
+      checkPartFitment(item.fitmentRules, selectedVehicle) === 'DOES_NOT_FIT'
+  );
+
+  const codEligible =
+    deliveryQuote.codSupported && orderTotalLkr <= COD_MAX_ORDER_LKR;
 
   React.useEffect(() => {
     return () => {
@@ -82,6 +233,7 @@ export default function CheckoutPage() {
 
     if (!validation.ok) {
       setFileError(validation.error);
+      setSlipFile(null);
       setSlipFileName('');
       setSlipPreviewUrl(null);
       setSlipIsPdf(false);
@@ -89,6 +241,7 @@ export default function CheckoutPage() {
     }
 
     setFileError('');
+    setSlipFile(file);
     setSlipFileName(file.name);
     if (file.type === 'application/pdf') {
       setSlipIsPdf(true);
@@ -100,15 +253,18 @@ export default function CheckoutPage() {
         return URL.createObjectURL(file);
       });
     }
-    showToast(`Bank slip "${file.name}" attached securely`);
+    showToast(`Bank slip "${file.name}" selected`);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlight.current || hasFitmentConflict) return;
 
     if (paymentMethod === 'COD' && !codEligible) {
       showToast(
-        `Cash on Delivery is limited to ${formatLkr(COD_MAX_ORDER_LKR)}. Please use Bank Slip Transfer.`
+        `Cash on Delivery is limited to ${formatLkr(
+          COD_MAX_ORDER_LKR
+        )}. Please use Bank Slip Transfer.`
       );
       return;
     }
@@ -116,6 +272,7 @@ export default function CheckoutPage() {
     const parsed = checkoutFormSchema.safeParse({
       fullName,
       phone,
+      email,
       district,
       address,
       paymentMethod,
@@ -134,15 +291,55 @@ export default function CheckoutPage() {
     }
 
     setErrors({});
-    const order = placeOrder({
-      paymentMethod: parsed.data.paymentMethod,
-      deliveryDistrict: parsed.data.district,
-      bankReference: parsed.data.bankReference,
-      slipFileName: parsed.data.slipFileName,
+    const { slipFileName: _fileName, ...details } = parsed.data;
+    const payload = {
+      expectedTotalLkr: orderTotalLkr,
+      vehicle: selectedVehicle,
+      items: cart.map(({ productId, offerId, qty, unitPriceLkr }) => ({
+        productId,
+        offerId,
+        qty,
+        expectedUnitPriceLkr: unitPriceLkr,
+      })),
+    };
+    const fingerprint = JSON.stringify({ details, payload });
+    const file = paymentMethod === 'BANK_SLIP' ? slipFile : null;
+    if (
+      attempt.current?.fingerprint !== fingerprint ||
+      attempt.current?.file !== file
+    ) {
+      attempt.current = { fingerprint, file, key: crypto.randomUUID() };
+    }
+    const form = new FormData();
+    Object.entries(details).forEach(([name, value]) => {
+      if (value !== undefined) form.append(name, value);
     });
+    if (file) form.append('slip', file);
+    form.append('cart', JSON.stringify({ ...payload, key: attempt.current.key }));
 
-    if (order) {
+    inFlight.current = true;
+    setSubmitting(true);
+    try {
+      const response = await fetch('/api/v1/checkout', {
+        method: 'POST',
+        body: form,
+      });
+      const result = (await response.json()) as {
+        order?: CustomerOrder;
+        error?: string;
+      };
+      if (!response.ok || !result.order) {
+        throw new Error(result.error ?? 'Checkout failed');
+      }
+      recordOrder(result.order);
       router.push('/orders');
+    } catch (error) {
+      setErrors({
+        form: error instanceof Error ? error.message : 'Checkout failed',
+      });
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -153,8 +350,8 @@ export default function CheckoutPage() {
           Your Checkout Cart is Empty
         </h1>
         <p className="text-sm text-[#6B7280]">
-          Add genuine spare parts from connected partner shops or SpareSell
-          Central Warehouse before checking out.
+          Add genuine spare parts from connected partner shops or SpareSell Central
+          Warehouse before checking out.
         </p>
         <Link
           href="/shop"
@@ -172,16 +369,45 @@ export default function CheckoutPage() {
         as="h1"
         eyebrow="Secure Sri Lanka LKR Checkout"
         title="Bank Slip Upload & Cash on Delivery"
-        subtitle="Multi-merchant orders split automatically by fulfilling shop & SpareSell Warehouse with Super Admin verification."
+        subtitle="Review district delivery estimates, parcel splits, and payment rules before placing your order."
       />
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left: Delivery + Payment */}
+      <form
+        onSubmit={handleSubmit}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-8"
+      >
+        {/* Left: Delivery + Parcel Preview + Payment */}
         <div className="lg:col-span-7 space-y-6">
           <Card className="space-y-4">
             <h2 className="font-heading font-bold text-lg text-[#08264B]">
               1. Islandwide Delivery Details
             </h2>
+
+            {savedAddresses.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-heading font-semibold text-[#6B7280] flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#EF1717]" /> Saved Addresses
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {savedAddresses.map((saved) => (
+                    <button
+                      key={saved.id}
+                      type="button"
+                      onClick={() => {
+                        setFullName(saved.recipientName);
+                        setPhone(saved.phone);
+                        setDistrict(saved.district);
+                        setAddress(saved.address);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-gray-200 hover:border-[#08264B] bg-[#F4F7FC] text-xs font-heading font-semibold text-[#08264B] transition"
+                    >
+                      {saved.label} ({saved.district})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
                 label="Recipient Full Name"
@@ -197,18 +423,31 @@ export default function CheckoutPage() {
               />
             </div>
 
-            <Select
-              label="Delivery District"
-              value={district}
-              onChange={(e) => setDistrict(e.target.value)}
-              error={errors.district}
-            >
-              {SRI_LANKA_DISTRICTS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </Select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Select
+                label="Supported Delivery District"
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                error={errors.district}
+              >
+                {SUPPORTED_DISTRICTS.map((d) => {
+                  const q = getDistrictDeliveryQuote(d, Math.max(1, parcelGroups.length));
+                  return (
+                    <option key={d} value={d}>
+                      {d} — {q ? `${formatLkr(q.totalDeliveryFeeLkr)} (${q.minBusinessDays}–${q.maxBusinessDays} days)` : ''}
+                    </option>
+                  );
+                })}
+              </Select>
+              <Input
+                label="Order Updates Email (Optional)"
+                type="email"
+                placeholder="you@example.lk"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                error={errors.email}
+              />
+            </div>
 
             <Textarea
               label="Complete Street Address"
@@ -219,31 +458,92 @@ export default function CheckoutPage() {
             />
           </Card>
 
+          {/* Delivery Quote & Parcel Split Preview before Payment */}
+          <Card className="space-y-4 bg-[#F9FBFF] border-blue-200">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Truck className="w-5 h-5 text-[#08264B]" aria-hidden="true" />
+                <h2 className="font-heading font-bold text-lg text-[#08264B]">
+                  2. Delivery Estimate &amp; Parcel Split
+                </h2>
+              </div>
+              <Badge variant="navy">{deliveryQuote.zoneLabel}</Badge>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-white border border-gray-200">
+                <span className="text-[#6B7280] block">Supported District</span>
+                <strong className="text-[#08264B]">{deliveryQuote.district}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-gray-200">
+                <span className="text-[#6B7280] block">Estimated Arrival</span>
+                <strong className="text-[#08264B]">{deliveryQuote.etaLabel}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-gray-200">
+                <span className="text-[#6B7280] block">
+                  Courier Fee ({parcelGroups.length} parcel
+                  {parcelGroups.length === 1 ? '' : 's'})
+                </span>
+                <strong className="text-[#08264B]">
+                  {formatLkr(deliveryFeeLkr, 2)}
+                </strong>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {parcelGroups.map((parcel) => (
+                <div
+                  key={parcel.shopName}
+                  className="p-3 rounded-xl bg-white border border-gray-200 flex items-start justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <p className="font-heading font-bold text-[#08264B] flex items-center gap-1.5">
+                      <Package className="w-3.5 h-3.5 text-[#EF1717]" />
+                      Parcel {parcel.parcelNumber} &middot; {parcel.shopName}
+                    </p>
+                    <p className="text-[#6B7280]">
+                      {parcel.items
+                        .map((i) => `${i.qty}x ${i.productName ?? i.productId}`)
+                        .join(' • ')}
+                    </p>
+                  </div>
+                  <span className="font-heading font-semibold text-[#08264B] shrink-0">
+                    {formatLkr(parcel.subtotalLkr)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </Card>
+
           <Card className="space-y-5">
             <h2 className="font-heading font-bold text-lg text-[#08264B]">
-              2. Payment Method (Sri Lanka LKR)
+              3. Payment Method (Sri Lanka LKR)
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <button
                 type="button"
+                disabled={!bankAvailable}
                 onClick={() => setPaymentMethod('BANK_SLIP')}
                 className={`p-4 rounded-2xl border text-left transition ${
                   paymentMethod === 'BANK_SLIP'
                     ? 'border-[#08264B] bg-[#E6F0FF] ring-2 ring-[#08264B]/20'
                     : 'border-gray-200 hover:border-[#08264B] bg-white'
-                }`}
+                } ${!bankAvailable ? 'opacity-60 cursor-not-allowed' : ''}`}
               >
                 <div className="flex items-center justify-between mb-2">
                   <Building2 className="w-5 h-5 text-[#08264B]" aria-hidden="true" />
-                  <Badge variant="navy">Recommended</Badge>
+                  <Badge variant="navy">
+                    {bankAvailable ? 'Recommended' : 'Setup Pending'}
+                  </Badge>
                 </div>
                 <p className="font-heading font-bold text-sm text-[#08264B]">
                   Bank Transfer + Slip Upload
                 </p>
                 <p className="text-xs text-[#6B7280] mt-1">
-                  Transfer in LKR &amp; upload slip. Stock reserves immediately while
-                  Super Admin verifies.
+                  {bankAvailable
+                    ? 'Transfer in LKR & upload slip. Stock reserves for 48 hours while Admin verifies.'
+                    : 'Verified receiving bank account is not configured yet.'}
                 </p>
               </button>
 
@@ -266,7 +566,8 @@ export default function CheckoutPage() {
                   Cash on Delivery (COD)
                 </p>
                 <p className="text-xs text-[#6B7280] mt-1">
-                  Pay LKR cash to SpareSell courier upon delivery inspection.
+                  Pay LKR cash to SpareSell courier upon delivery. Unconfirmed COD
+                  reservations expire after 48 hours.
                 </p>
               </button>
             </div>
@@ -274,7 +575,7 @@ export default function CheckoutPage() {
             {paymentMethod === 'BANK_SLIP' ? (
               <div className="space-y-4 pt-2 border-t border-gray-200">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {SPARESELL_BANK_ACCOUNTS.map((acc) => (
+                  {[bankAccount].map((acc) => (
                     <div
                       key={acc.accountNumber}
                       className="p-3.5 rounded-xl bg-[#E6F0FF]/55 border border-blue-200 text-xs space-y-1"
@@ -370,7 +671,7 @@ export default function CheckoutPage() {
                     badgeLabel="COD LIMIT EXCEEDED"
                     message={
                       <>
-                        Your order total ({formatLkr(cartTotalLkr)}) exceeds the{' '}
+                        Your order total ({formatLkr(orderTotalLkr)}) exceeds the{' '}
                         {formatLkr(COD_MAX_ORDER_LKR)} Cash on Delivery limit.
                         Switch to Bank Transfer + Slip Upload to complete checkout.
                       </>
@@ -382,8 +683,9 @@ export default function CheckoutPage() {
                     badgeLabel="COD ELIGIBLE"
                     message={
                       <>
-                        Pay <strong>{formatLkr(cartTotalLkr, 2)}</strong> in cash
-                        when our courier delivers your sealed spare parts parcel.
+                        Pay <strong>{formatLkr(orderTotalLkr, 2)}</strong> in cash
+                        when our courier delivers your parcel ({deliveryQuote.etaLabel}
+                        ). You can self-cancel from My Orders before dispatch confirmation.
                       </>
                     }
                   />
@@ -402,7 +704,6 @@ export default function CheckoutPage() {
 
             <div className="divide-y divide-gray-200 max-h-80 overflow-y-auto pr-1">
               {cart.map((item) => {
-                const product = PRODUCTS_BY_ID.get(item.productId);
                 return (
                   <div
                     key={item.offerId}
@@ -410,7 +711,20 @@ export default function CheckoutPage() {
                   >
                     <div>
                       <p className="font-heading font-bold text-[#08264B]">
-                        {item.qty}x {product ? product.name : item.productId}
+                        {item.qty}x {item.productName ?? item.productId}
+                        {selectedVehicle && (
+                          <span className="block font-normal">
+                            {checkPartFitment(item.fitmentRules, selectedVehicle) ===
+                            'FITS'
+                              ? 'Confirmed for selected vehicle'
+                              : checkPartFitment(
+                                  item.fitmentRules,
+                                  selectedVehicle
+                                ) === 'DOES_NOT_FIT'
+                              ? 'Does not fit selected vehicle'
+                              : 'Fitment unconfirmed'}
+                          </span>
+                        )}
                       </p>
                       <p className="text-[#6B7280] mt-0.5">
                         Fulfilled by: {item.shopName}
@@ -430,21 +744,79 @@ export default function CheckoutPage() {
                 <span>{formatLkr(cartSubtotalLkr, 2)}</span>
               </div>
               <div className="flex justify-between text-[#6B7280]">
-                <span>Islandwide Courier Delivery</span>
-                <span>{formatLkr(DELIVERY_FEE_LKR, 2)}</span>
+                <span>
+                  Courier Delivery ({deliveryQuote.district}, {parcelGroups.length}{' '}
+                  parcel{parcelGroups.length === 1 ? '' : 's'})
+                </span>
+                <span>{formatLkr(deliveryFeeLkr, 2)}</span>
+              </div>
+              <div className="flex justify-between text-[#6B7280]">
+                <span>Estimated Delivery</span>
+                <span className="text-right font-medium text-[#08264B]">
+                  {deliveryQuote.etaLabel}
+                </span>
               </div>
               <div className="flex justify-between font-heading font-extrabold text-lg text-[#08264B] pt-2 border-t border-gray-200">
                 <span>Total Payable</span>
-                <span>{formatLkr(cartTotalLkr, 2)}</span>
+                <span>{formatLkr(orderTotalLkr, 2)}</span>
               </div>
             </div>
 
+            <div className="space-y-2 rounded border p-3 text-sm">
+              <button
+                type="button"
+                disabled={checkingCart || submitting}
+                className="font-semibold underline"
+                onClick={() => void reviewCart()}
+              >
+                {checkingCart ? 'Checking cart…' : 'Check latest stock and prices'}
+              </button>
+              {review?.from === cart &&
+                (review.notes.length ? (
+                  <>
+                    <ul className="list-disc space-y-1 pl-5">
+                      {review.notes.map((note, index) => (
+                        <li key={index}>{note}</li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      className="rounded border px-2 py-1"
+                      onClick={() => {
+                        replaceCart(review.to);
+                        setReview(undefined);
+                        setErrors({});
+                      }}
+                    >
+                      Apply these changes
+                    </button>
+                  </>
+                ) : (
+                  <p>Stock and prices match your cart.</p>
+                ))}
+            </div>
+            {hasFitmentConflict && (
+              <p role="alert" className="text-sm text-red-700">
+                Remove the incompatible part from your cart or update the selected
+                vehicle.
+              </p>
+            )}
+            {errors.form && (
+              <p role="alert" className="text-sm text-red-700">
+                {errors.form}
+              </p>
+            )}
             <Button
               type="submit"
               variant={paymentMethod === 'COD' && !codEligible ? 'outline' : 'accent'}
               size="lg"
               fullWidth
-              disabled={paymentMethod === 'COD' && !codEligible}
+              disabled={
+                submitting ||
+                hasFitmentConflict ||
+                (review?.from === cart && review.notes.length > 0) ||
+                (paymentMethod === 'COD' && !codEligible)
+              }
             >
               <Lock className="w-4 h-4" aria-hidden="true" />
               <span>

@@ -1,8 +1,9 @@
+import { posFailure } from '@/server/services/persistent-pos';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { createStockItemSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
-import { bulkImportStockItems } from '@/server/services/tenant-store';
+import { bulkImportStockItems } from '@/server/services/persistent-pos';
 
 const bulkStockImportSchema = z.object({
   items: z.array(createStockItemSchema).min(1, 'At least 1 item is required for import').max(500, 'Maximum 500 items per import batch'),
@@ -29,7 +30,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = bulkImportStockItems(
+    const result = await bulkImportStockItems(
       auth.session.shopId,
       parsed.data.items,
       auth.session.role,
@@ -42,7 +43,8 @@ export async function POST(request: NextRequest) {
     }
 
     return noStoreJson(result.data, 201);
-  } catch {
-    return noStoreJson({ error: 'Invalid JSON payload' }, 400);
+  } catch (error) {
+    const failure = posFailure(error);
+    return noStoreJson({ error: failure.error }, failure.status);
   }
 }

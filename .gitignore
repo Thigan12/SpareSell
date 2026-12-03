@@ -14,7 +14,7 @@ build/
 # Environment & Secrets
 .env
 .env.*
-!.env.example
+.env.example
 
 # TypeScript
 *.tsbuildinfo

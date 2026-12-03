@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { orderPaymentStore } from '@/server/services/order-payment-store';
+import { listLiveOrders } from '@/server/services/live-orders';
 import type { MasterPaymentStatus } from '@sparesell/shared';
 
 export async function GET(request: NextRequest) {
@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
     (searchParams.get('paymentStatus') as MasterPaymentStatus) || undefined;
   const search = searchParams.get('search') || undefined;
 
-  const orders = orderPaymentStore.getAllOrders({
+  const orders = await listLiveOrders({
     paymentStatus,
     search,
   });

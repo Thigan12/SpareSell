@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { warehouseService } from '@/server/services/warehouse-service';
+import { reassignLiveWarehouseBin } from '@/server/services/live-warehouse';
 
 export async function POST(
   request: NextRequest,
@@ -27,16 +27,7 @@ export async function POST(
       );
     }
 
-    const ipAddress =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      '127.0.0.1';
-
-    const item = warehouseService.reassignBinLocation(
-      id,
-      newBinLocation,
-      auth.user,
-      ipAddress
-    );
+    const item = await reassignLiveWarehouseBin(id, newBinLocation, auth.user);
 
     return NextResponse.json({
       success: true,

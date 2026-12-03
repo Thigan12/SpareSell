@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import type {
   AuditLogAction,
   AuditLogEntry,
@@ -7,6 +9,7 @@ import type {
   ParkedPosBill,
   PosInvoice,
   PosInvoiceLine,
+  PosReturn,
   ShopCustomer,
   ShopDashboardSummary,
   ShopOnlineSubOrder,
@@ -23,6 +26,7 @@ import { isValidSlPhone } from '@sparesell/shared';
 import { verifyOwnerPin } from '../auth/session';
 
 interface CreateStockInput {
+  manufacturerPartNumber?: string;
   sku: string;
   barcode: string;
   name: string;
@@ -41,6 +45,8 @@ interface CreateStockInput {
 }
 
 interface UpdateStockInput {
+  barcode?: string;
+  expectedStockQty?: number;
   rackLocation?: string;
   vehicleFitmentSummary?: string;
   stockQty?: number;
@@ -94,7 +100,9 @@ export type StoreMutationResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; error: string };
 
-interface TenantDatabase {
+export interface TenantDatabase {
+  linkedOfferIds?: string[];
+  checkoutAttempts?: Record<string, { fingerprint: string; invoiceId: string }>;
   shops: Record<string, ShopProfile>;
   stockItems: ShopStockItem[];
   arrivalBatches: StockArrivalBatch[];
@@ -113,8 +121,8 @@ declare global {
   var __SPARESELL_SHOP_POS_STORE__: TenantDatabase | undefined;
 }
 
-export function getColomboDate(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(new Date());
+export function getColomboDate(date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Colombo' }).format(date);
 }
 
 export function getColomboTimestamp(): string {
@@ -131,7 +139,7 @@ function isoDateDaysOffset(days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function computeSyncStatus(item: {
+export function computeSyncStatus(item: {
   stockQty: number;
   lowStockThreshold: number;
   incomingQty: number;
@@ -806,7 +814,20 @@ function createSeedDatabase(): TenantDatabase {
   };
 }
 
+export const tenantContext = new AsyncLocalStorage<TenantDatabase>();
+
+export function createTenantDatabase(profile: ShopProfile): TenantDatabase {
+  return {
+    shops: { [profile.id]: profile },
+    stockItems: [], arrivalBatches: [], invoices: [], onlineOrders: [],
+    auditLogs: [], stockAdjustments: [], customers: [], parkedBills: [], suppliers: [],
+    invoiceSeqByShop: {}, batchSeqByShop: {}, checkoutAttempts: {},
+  };
+}
+
 function getDb(): TenantDatabase {
+  const scoped = tenantContext.getStore();
+  if (scoped) return scoped;
   if (!globalThis.__SPARESELL_SHOP_POS_STORE__) {
     globalThis.__SPARESELL_SHOP_POS_STORE__ = createSeedDatabase();
   }
@@ -966,9 +987,10 @@ export function createShopStockItem(
 
   const now = new Date().toISOString();
   const newItem: ShopStockItem = {
-    id: `stk-${shopId.toLowerCase()}-${Date.now()}`,
+    id: `stk-${shopId.toLowerCase()}-${randomUUID()}`,
     shopId,
     sku: input.sku,
+    manufacturerPartNumber: input.manufacturerPartNumber,
     barcode: input.barcode,
     name: input.name,
     brand: input.brand,
@@ -1041,6 +1063,7 @@ export function updateShopStockItem(
   if (actorRole === 'SHOP_CASHIER') {
     if (
       input.stockQty !== undefined ||
+      input.barcode !== undefined ||
       input.counterRetailPriceLkr !== undefined ||
       input.shopBasePriceLkr !== undefined
     ) {
@@ -1064,6 +1087,13 @@ export function updateShopStockItem(
         error: 'Only Shop Owner can modify the shop base supply price',
       };
     }
+  }
+
+  if (input.stockQty !== undefined && input.expectedStockQty !== undefined && input.expectedStockQty !== item.stockQty) {
+    return { ok: false, status: 409, error: 'Stock changed. Refresh before editing the count.' };
+  }
+  if (input.barcode && db.stockItems.some((other) => other.shopId === shopId && other.id !== itemId && other.barcode === input.barcode)) {
+    return { ok: false, status: 409, error: 'This barcode already belongs to another stock item' };
   }
 
   const targetBasePrice =
@@ -1103,6 +1133,7 @@ export function updateShopStockItem(
   if (input.counterRetailPriceLkr !== undefined) {
     item.counterRetailPriceLkr = input.counterRetailPriceLkr;
   }
+  if (input.barcode !== undefined) item.barcode = input.barcode;
   if (input.rackLocation !== undefined) item.rackLocation = input.rackLocation;
   if (input.vehicleFitmentSummary !== undefined) {
     item.vehicleFitmentSummary = input.vehicleFitmentSummary;
@@ -1567,6 +1598,9 @@ export function checkoutPosSale(
         error: `Part ${stockItemId} does not belong to your partner shop`,
       };
     }
+    if (item.counterRetailPriceLkr <= 0) {
+      return { ok: false, status: 409, error: `Set a counter price for ${item.sku} before selling it` };
+    }
     const availableForWalkIn = Math.max(0, item.stockQty - item.reservedOnlineQty);
     if (totalQty > availableForWalkIn) {
       return {
@@ -1578,6 +1612,16 @@ export function checkoutPosSale(
     itemMap.set(stockItemId, item);
   }
 
+  const lineDiscounts = new Map<string, number>();
+  for (const line of input.lines) {
+    const discount = line.discountLkr ?? 0;
+    if (discount > itemMap.get(line.stockItemId)!.counterRetailPriceLkr * line.qty) {
+      return { ok: false, status: 400, error: 'Line discount cannot exceed the line total' };
+    }
+    lineDiscounts.set(line.stockItemId, (lineDiscounts.get(line.stockItemId) ?? 0) + discount);
+  }
+  const totalDiscountLkr = input.discountLkr +
+    Array.from(lineDiscounts.values()).reduce((sum, discount) => sum + discount, 0);
   const invoiceLines: PosInvoiceLine[] = [];
   let subtotalLkr = 0;
 
@@ -1592,10 +1636,11 @@ export function checkoutPosSale(
       qty,
       unitPriceLkr: item.counterRetailPriceLkr,
       lineTotalLkr,
+      discountLkr: lineDiscounts.get(stockItemId) || undefined,
     });
   }
 
-  if (input.discountLkr > subtotalLkr) {
+  if (totalDiscountLkr > subtotalLkr) {
     return {
       ok: false,
       status: 400,
@@ -1606,7 +1651,7 @@ export function checkoutPosSale(
   // Cashier discount cap (e.g. 5%); owner PIN/approval above the cap
   if (actorRole === 'SHOP_CASHIER') {
     const maxCashierDiscount = Math.round(subtotalLkr * 0.05);
-    if (input.discountLkr > maxCashierDiscount) {
+    if (totalDiscountLkr > maxCashierDiscount) {
       const isAuthorized = verifyOwnerPin(shopId, input.ownerPin);
       if (!isAuthorized) {
         return {
@@ -1618,7 +1663,7 @@ export function checkoutPosSale(
     }
   }
 
-  const grandTotalLkr = subtotalLkr - input.discountLkr;
+  const grandTotalLkr = subtotalLkr - totalDiscountLkr;
   if (
     input.paymentMode === 'CASH' &&
     input.amountTenderedLkr !== undefined &&
@@ -1649,7 +1694,7 @@ export function checkoutPosSale(
 
   const seq = db.invoiceSeqByShop[shopId] ?? 1001;
   db.invoiceSeqByShop[shopId] = seq + 1;
-  const invoiceNumber = `INV-${shopId}-2026-${String(seq).padStart(4, '0')}`;
+  const invoiceNumber = `INV-${shopId}-${getColomboDate().slice(0, 4)}-${String(seq).padStart(4, '0')}`;
   const tendered =
     input.paymentMode === 'CASH'
       ? input.amountTenderedLkr ?? grandTotalLkr
@@ -1670,7 +1715,7 @@ export function checkoutPosSale(
     paymentMode: input.paymentMode,
     lines: invoiceLines,
     subtotalLkr,
-    discountLkr: input.discountLkr,
+    discountLkr: totalDiscountLkr,
     grandTotalLkr,
     amountTenderedLkr: tendered,
     changeDueLkr: tendered !== undefined ? tendered - grandTotalLkr : undefined,
@@ -1747,12 +1792,12 @@ export function checkoutPosSale(
     action: 'POS_SALE',
     entityType: 'INVOICE',
     entityId: invoice.id,
-    summary: `POS Sale ${invoiceNumber}: ${grandTotalLkr} LKR (subtotal: ${subtotalLkr}, discount: ${input.discountLkr}, mode: ${input.paymentMode})`,
+    summary: `POS Sale ${invoiceNumber}: ${grandTotalLkr} LKR (subtotal: ${subtotalLkr}, discount: ${totalDiscountLkr}, mode: ${input.paymentMode})`,
     details: {
       invoiceNumber,
       grandTotalLkr,
       subtotalLkr,
-      discountLkr: input.discountLkr,
+      discountLkr: totalDiscountLkr,
       paymentMode: input.paymentMode,
       linesCount: invoiceLines.length,
       ownerPinUsed: Boolean(input.ownerPin),
@@ -1925,7 +1970,7 @@ export function getDashboardSummary(shopId: string): ShopDashboardSummary | null
   const orders = listOnlineSubOrders(shopId);
 
   const todayInvoices = invoices.filter((inv) =>
-    inv.createdAt.startsWith(todayPrefix)
+    !inv.voided && getColomboDate(new Date(inv.createdAt)) === todayPrefix
   );
   const lowStockItems = stock.filter(
     (s) =>
@@ -2147,7 +2192,7 @@ export function getCustomerPurchaseHistory(
   const cleanPhone = customerPhone.trim();
 
   for (const inv of db.invoices) {
-    if (inv.shopId === shopId && inv.customerPhone === cleanPhone) {
+    if (!inv.voided && inv.shopId === shopId && inv.customerPhone === cleanPhone) {
       for (const line of inv.lines) {
         records.push({
           invoiceId: inv.id,
@@ -2269,11 +2314,12 @@ export function voidPosInvoice(
   shopId: string,
   invoiceId: string,
   reason: string,
-  restoreStock = true,
+  restoreStock = false,
   actorId = 'usr-unknown',
   actorName = 'Staff',
   actorRole: ShopRole = 'SHOP_OWNER'
 ): StoreMutationResult<{ invoice: PosInvoice; restoredStock: ShopStockItem[] }> {
+  if (actorRole !== 'SHOP_OWNER') return { ok: false, status: 403, error: 'Only the shop owner can void invoices' };
   const db = getDb();
   const invoice = db.invoices.find(
     (inv) => inv.id === invoiceId && inv.shopId === shopId
@@ -2281,12 +2327,21 @@ export function voidPosInvoice(
   if (!invoice) {
     return { ok: false, status: 404, error: 'Invoice not found' };
   }
+  if (invoice.returns?.length) {
+    return { ok: false, status: 409, error: 'Use item returns for the remaining quantities on this invoice' };
+  }
   if (invoice.voided) {
     return {
       ok: false,
       status: 409,
       error: `Invoice ${invoice.invoiceNumber} has already been voided`,
     };
+  }
+
+  if (restoreStock && invoice.lines.some((line) =>
+    !db.stockItems.some((item) => item.shopId === shopId && item.id === line.stockItemId)
+  )) {
+    return { ok: false, status: 409, error: 'One or more original stock items are unavailable for restoration' };
   }
 
   const now = new Date().toISOString();
@@ -2312,16 +2367,19 @@ export function voidPosInvoice(
     }
   }
 
-  // Adjust customer credit if invoice was on credit
-  if (invoice.customerPhone && invoice.paymentMode === 'CREDIT') {
+  // Reverse the customer ledger entries associated with the sale.
+  if (invoice.customerPhone) {
     const customer = db.customers.find(
       (c) => c.shopId === shopId && c.phone === invoice.customerPhone
     );
     if (customer) {
-      customer.outstandingCreditLkr = Math.max(
-        0,
-        customer.outstandingCreditLkr - invoice.grandTotalLkr
-      );
+      if (invoice.paymentMode === 'CREDIT') {
+        customer.outstandingCreditLkr = Math.max(
+          0,
+          customer.outstandingCreditLkr - invoice.grandTotalLkr
+        );
+      }
+      customer.visitCount = Math.max(0, customer.visitCount - 1);
       customer.totalSpendLkr = Math.max(
         0,
         customer.totalSpendLkr - invoice.grandTotalLkr
@@ -2360,6 +2418,81 @@ export function voidPosInvoice(
 // Daily Close / Z-Report
 // ==========================================
 
+export function returnPosInvoiceItems(
+  shopId: string, id: string, actor: { userId: string; name: string; role: ShopRole },
+  request: { preview?: boolean; requestId: string; reason: string; reference?: string;
+    lines: Array<{ stockItemId: string; qty: number; restock: boolean }> }
+): StoreMutationResult<{ invoice: PosInvoice; itemReturn: PosReturn }> {
+  if (actor.role !== 'SHOP_OWNER') return { ok: false, status: 403, error: 'Only the shop owner can record refunds' };
+  const db = getDb();
+  const invoice = db.invoices.find((entry) => entry.shopId === shopId && entry.id === id);
+  if (!invoice || invoice.voided) return { ok: false, status: 404, error: 'Active invoice not found' };
+  const previous = invoice.returns?.find((entry) => entry.id === request.requestId);
+  if (previous) {
+    const same = previous.reason === request.reason && previous.reference === request.reference &&
+      JSON.stringify(previous.lines.map(({ stockItemId, qty, restock }) => ({ stockItemId, qty, restock }))) === JSON.stringify(request.lines);
+    return same ? { ok: true, data: { invoice, itemReturn: previous } } :
+      { ok: false, status: 409, error: 'This request key was used for a different return' };
+  }
+  if (!request.preview && ['CARD', 'BANK_TRANSFER'].includes(invoice.paymentMode) && !request.reference) {
+    return { ok: false, status: 400, error: 'Enter the completed refund reference for card or bank payments' };
+  }
+  if (new Set(request.lines.map((line) => line.stockItemId)).size !== request.lines.length) {
+    return { ok: false, status: 400, error: 'Each returned item must appear once' };
+  }
+  const totalWeight = invoice.lines.reduce((sum, line) => sum + Math.max(0, line.lineTotalLkr - (line.discountLkr ?? 0)), 0);
+  const allocate = (weight: number) => totalWeight > 0
+    ? Number((BigInt(invoice.grandTotalLkr) * BigInt(weight)) / BigInt(totalWeight)) : 0;
+  const lines: PosReturn['lines'] = [];
+  const itemsToRestore: { stock: ShopStockItem; quantity: number }[] = [];
+  for (const entry of request.lines) {
+    const line = invoice.lines.find((item) => item.stockItemId === entry.stockItemId);
+    const returned = invoice.returns?.flatMap((item) => item.lines)
+      .filter((item) => item.stockItemId === entry.stockItemId).reduce((sum, item) => sum + item.qty, 0) ?? 0;
+    if (!line || returned + entry.qty > line.qty) {
+      return { ok: false, status: 409, error: 'Return quantity exceeds the remaining sold quantity' };
+    }
+    const before = invoice.lines.slice(0, invoice.lines.indexOf(line))
+      .reduce((sum, item) => sum + Math.max(0, item.lineTotalLkr - (item.discountLkr ?? 0)), 0);
+    const weight = Math.max(0, line.lineTotalLkr - (line.discountLkr ?? 0));
+    const weighted = (qty: number) => before + Math.floor(weight * qty / line.qty);
+    const refundLkr = allocate(weighted(returned + entry.qty)) - allocate(weighted(returned));
+    if (entry.restock) {
+      const stock = db.stockItems.find((item) => item.shopId === shopId && item.id === line.stockItemId);
+      if (!stock || stock.stockQty + entry.qty > 100000) {
+        return { ok: false, status: 409, error: 'The original stock record is unavailable for restoration' };
+      }
+      itemsToRestore.push({ stock, quantity: entry.qty });
+    }
+    lines.push({ ...entry, refundLkr });
+  }
+  const now = new Date().toISOString();
+  const refundLkr = lines.reduce((sum, line) => sum + line.refundLkr, 0);
+  const itemReturn: PosReturn = {
+    id: request.requestId, createdAt: now, actorName: actor.name, reason: request.reason,
+    refundMethod: invoice.paymentMode, reference: request.reference, lines, refundLkr,
+  };
+  if (request.preview) return { ok: true, data: { invoice, itemReturn } };
+  for (const { stock, quantity } of itemsToRestore) {
+    stock.stockQty += quantity;
+    stock.syncStatus = computeSyncStatus(stock);
+    stock.updatedAt = now;
+  }
+  const customer = invoice.customerPhone && db.customers.find((entry) => entry.shopId === shopId && entry.phone === invoice.customerPhone);
+  if (customer) {
+    customer.totalSpendLkr = Math.max(0, customer.totalSpendLkr - refundLkr);
+    if (invoice.paymentMode === 'CREDIT') customer.outstandingCreditLkr = Math.max(0, customer.outstandingCreditLkr - refundLkr);
+    customer.updatedAt = now;
+  }
+  (invoice.returns ??= []).push(itemReturn);
+  recordAuditLog({ shopId, actorId: actor.userId, actorName: actor.name, actorRole: actor.role,
+    action: 'POS_RETURN', entityType: 'INVOICE', entityId: id,
+    summary: `Recorded LKR ${refundLkr} return for ${invoice.invoiceNumber}`,
+    details: { returnId: itemReturn.id, refundLkr, restockedLines: itemsToRestore.length },
+  });
+  return { ok: true, data: { invoice, itemReturn } };
+}
+
 export function generateDailyZReport(
   shopId: string,
   targetDate?: string
@@ -2370,7 +2503,7 @@ export function generateDailyZReport(
 
   const reportDate = targetDate ?? getColomboDate();
   const dayInvoices = db.invoices.filter(
-    (inv) => inv.shopId === shopId && inv.createdAt.startsWith(reportDate)
+    (inv) => inv.shopId === shopId && getColomboDate(new Date(inv.createdAt)) === reportDate
   );
 
   const activeInvoices = dayInvoices.filter((inv) => !inv.voided);
@@ -2378,21 +2511,27 @@ export function generateDailyZReport(
 
   const grossSalesLkr = activeInvoices.reduce((sum, inv) => sum + inv.subtotalLkr, 0);
   const totalDiscountsLkr = activeInvoices.reduce((sum, inv) => sum + inv.discountLkr, 0);
-  const netSalesLkr = activeInvoices.reduce((sum, inv) => sum + inv.grandTotalLkr, 0);
+  const refunds = db.invoices.filter((invoice) => invoice.shopId === shopId)
+    .flatMap((invoice) => invoice.returns ?? [])
+    .filter((entry) => getColomboDate(new Date(entry.createdAt)) === reportDate);
+  const refundsLkr = refunds.reduce((sum, entry) => sum + entry.refundLkr, 0);
+  const refundByMethod = (method: PosInvoice['paymentMode']) =>
+    refunds.filter((entry) => entry.refundMethod === method).reduce((sum, entry) => sum + entry.refundLkr, 0);
+  const netSalesLkr = activeInvoices.reduce((sum, inv) => sum + inv.grandTotalLkr, 0) - refundsLkr;
 
   const paymentBreakdown = {
     cashLkr: activeInvoices
       .filter((inv) => inv.paymentMode === 'CASH')
-      .reduce((sum, inv) => sum + inv.grandTotalLkr, 0),
+      .reduce((sum, inv) => sum + inv.grandTotalLkr, 0) - refundByMethod('CASH'),
     cardLkr: activeInvoices
       .filter((inv) => inv.paymentMode === 'CARD')
-      .reduce((sum, inv) => sum + inv.grandTotalLkr, 0),
+      .reduce((sum, inv) => sum + inv.grandTotalLkr, 0) - refundByMethod('CARD'),
     bankTransferLkr: activeInvoices
       .filter((inv) => inv.paymentMode === 'BANK_TRANSFER')
-      .reduce((sum, inv) => sum + inv.grandTotalLkr, 0),
+      .reduce((sum, inv) => sum + inv.grandTotalLkr, 0) - refundByMethod('BANK_TRANSFER'),
     creditLkr: activeInvoices
       .filter((inv) => inv.paymentMode === 'CREDIT')
-      .reduce((sum, inv) => sum + inv.grandTotalLkr, 0),
+      .reduce((sum, inv) => sum + inv.grandTotalLkr, 0) - refundByMethod('CREDIT'),
   };
 
   const itemTotals = new Map<string, { sku: string; partName: string; qty: number; totalLkr: number }>();
@@ -2422,6 +2561,7 @@ export function generateDailyZReport(
     grossSalesLkr,
     totalDiscountsLkr,
     netSalesLkr,
+    refundsLkr,
     paymentBreakdown,
     invoiceCount: activeInvoices.length,
     voidedCount: voidedInvoices.length,
@@ -2505,6 +2645,30 @@ export function bulkImportStockItems(
   }
 
   const db = getDb();
+  const quantities = new Map<string, number>();
+  const barcodes = new Set<string>();
+  for (const item of db.stockItems.filter((entry) => entry.shopId === shopId)) {
+    quantities.set(item.sku.toLowerCase(), item.stockQty);
+    barcodes.add(item.barcode);
+  }
+
+  for (const [index, item] of items.entries()) {
+    const sku = item.sku.toLowerCase();
+    const qty = quantities.get(sku);
+    const row = index + 1;
+    if (qty === undefined && barcodes.has(item.barcode)) {
+      return { ok: false, status: 409, error: `Row ${row}: Barcode already exists` };
+    }
+    if ((qty ?? 0) + item.stockQty > 100_000) {
+      return { ok: false, status: 400, error: `Row ${row}: Stock cannot exceed 100,000 units` };
+    }
+    if (item.counterRetailPriceLkr < item.shopBasePriceLkr && !item.allowBelowBase) {
+      return { ok: false, status: 400, error: `Row ${row}: Retail price is below base price` };
+    }
+    quantities.set(sku, (qty ?? 0) + item.stockQty);
+    if (qty === undefined) barcodes.add(item.barcode);
+  }
+
   let imported = 0;
   let updated = 0;
   const processedItems: ShopStockItem[] = [];
@@ -2525,10 +2689,9 @@ export function bulkImportStockItems(
       updated++;
     } else {
       const res = createShopStockItem(shopId, itemInput, actorRole, actorId, actorName);
-      if (res.ok) {
-        processedItems.push(res.data);
-        imported++;
-      }
+      if (!res.ok) return res;
+      processedItems.push(res.data);
+      imported++;
     }
   }
 

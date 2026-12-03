@@ -2,7 +2,9 @@ import { createHmac, scryptSync, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import type { ShopRole, ShopSessionUser } from '@sparesell/shared';
 
-export const SHOP_SESSION_COOKIE = 'sparesell_pos_session';
+export const SHOP_SESSION_COOKIE = process.env.NODE_ENV === 'production'
+  ? 'sparesell_pos_session_v2'
+  : 'sparesell_pos_session';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 const IS_BUILD = process.env.NEXT_PHASE === 'phase-production-build';
@@ -202,8 +204,13 @@ export async function authenticateShopStaff(
     (entry) => entry.email.toLowerCase() === normalized
   );
 
-  const isValidPassword =
-    staff && verifyPassword(password, staff.passwordHash);
+  const key = staff?.userId.toUpperCase().replaceAll('-', '_');
+  const passwordHash = process.env.NODE_ENV === 'production'
+    ? process.env[`SHOP_POS_PASSWORD_HASH_${key}`]
+    : staff?.passwordHash;
+  const isValidPassword = staff && passwordHash &&
+    verifyPassword(password, passwordHash) &&
+    (process.env.NODE_ENV !== 'production' || !verifyPassword(password, staff.passwordHash));
 
   if (!isValidPassword) {
     // Artificial delay on failed attempt to mitigate timing/brute-force attacks
@@ -260,7 +267,10 @@ export function verifyOwnerPin(shopId: string, pin?: string): boolean {
     (s) => s.shopId === shopId && s.role === 'SHOP_OWNER'
   );
   if (!owner || !owner.ownerPin) return false;
-  return normalizedPin === owner.ownerPin || normalizedPin === '2026';
+  if (process.env.NODE_ENV !== 'production') return normalizedPin === owner.ownerPin;
+  const shopKey = shopId.toUpperCase().replaceAll('-', '_');
+  const pinHash = process.env[`SHOP_POS_OWNER_PIN_HASH_${shopKey}`];
+  return normalizedPin !== owner.ownerPin && Boolean(pinHash && verifyPassword(normalizedPin, pinHash));
 }
 
 export async function getServerShopSession(): Promise<ShopSessionUser | null> {

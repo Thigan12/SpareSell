@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { warehouseService } from '@/server/services/warehouse-service';
+import { adjustLiveWarehouseItem } from '@/server/services/live-warehouse';
 
 export async function POST(
   request: NextRequest,
@@ -34,17 +34,7 @@ export async function POST(
       );
     }
 
-    const ipAddress =
-      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-      '127.0.0.1';
-
-    const item = warehouseService.adjustStock(
-      id,
-      delta,
-      reason,
-      auth.user,
-      ipAddress
-    );
+    const item = await adjustLiveWarehouseItem(id, delta, reason, auth.user);
 
     return NextResponse.json({
       success: true,

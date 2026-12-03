@@ -12,7 +12,7 @@ import {
 import { formatLkr } from '@sparesell/shared';
 import { AlertBanner, Badge, Card, SectionHeading } from '@sparesell/ui';
 import { getServerShopSession } from '@/server/auth/session';
-import { getDashboardSummary } from '@/server/services/tenant-store';
+import { getDashboardSummary } from '@/server/services/persistent-pos';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +22,7 @@ export default async function OverviewPage() {
     redirect('/login');
   }
 
-  const summary = getDashboardSummary(session.shopId);
+  const summary = await getDashboardSummary(session.shopId);
   if (!summary) {
     redirect('/login');
   }

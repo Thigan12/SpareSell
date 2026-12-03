@@ -19,10 +19,11 @@ export function PrimaryAddToCartButton({
       variant="primary"
       size="lg"
       fullWidth
+      disabled={isArrivingSoon}
       onClick={() => addToCart(product)}
     >
       <ShoppingCart className="w-5 h-5" aria-hidden="true" />
-      <span>{isArrivingSoon ? 'Pre-Order Incoming Stock' : 'Add to Cart'}</span>
+      <span>{isArrivingSoon ? 'Out of Stock' : 'Add to Cart'}</span>
     </Button>
   );
 }
@@ -66,6 +67,7 @@ export function MerchantOffersList({
             <Button
               variant="primary"
               size="sm"
+              disabled={offer.stockQty <= 0}
               onClick={() => addToCart(product, offer)}
             >
               Add Offer

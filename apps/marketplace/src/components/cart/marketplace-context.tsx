@@ -1,20 +1,16 @@
 'use client';
 
 import * as React from 'react';
+import { checkPartFitment, readVehicleSelection } from '@sparesell/shared';
 import type {
   CartItem,
   CustomerOrder,
   GarageVehicle,
   MarketplaceProduct,
   MerchantOffer,
-  PaymentMethod,
 } from '@sparesell/shared';
-import { formatLkr } from '@sparesell/shared';
 import {
   DELIVERY_FEE_LKR,
-  INITIAL_GARAGE_VEHICLES,
-  INITIAL_ORDERS,
-  MARKETPLACE_PRODUCTS,
 } from '@/lib/mock-data';
 import { CheckCircle2 } from 'lucide-react';
 
@@ -34,27 +30,6 @@ interface PersistedState {
 
 const STORAGE_KEY = 'sparesell_marketplace_v1';
 
-const DEFAULT_CART: CartItem[] = [
-  {
-    productId: 'PRD-001',
-    offerId: 'OFR-001-A',
-    shopName: 'Colombo Genuine Motors',
-    unitPriceLkr: 3450,
-    qty: 1,
-  },
-  {
-    productId: 'PRD-002',
-    offerId: 'OFR-002-A',
-    shopName: 'Jaffna Auto Spares',
-    unitPriceLkr: 14800,
-    qty: 1,
-  },
-];
-
-export const PRODUCTS_BY_ID = new Map<string, MarketplaceProduct>(
-  MARKETPLACE_PRODUCTS.map((p) => [p.id, p])
-);
-
 interface MarketplaceContextValue {
   activeVehicleFilter: string;
   setActiveVehicleFilter: (vehicle: string) => void;
@@ -66,21 +41,20 @@ interface MarketplaceContextValue {
   toggleWishlist: (productId: string, productName?: string) => void;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
-  compareProductId: string | null;
-  setCompareProductId: (id: string | null) => void;
+  compareProduct: MarketplaceProduct | null;
+  setCompareProduct: (product: MarketplaceProduct | null) => void;
   garageVehicles: GarageVehicle[];
   orders: CustomerOrder[];
   addToCart: (product: MarketplaceProduct, selectedOffer?: MerchantOffer) => void;
   updateCartQty: (offerId: string, delta: number) => void;
+  replaceCart: (items: CartItem[]) => void;
   clearCart: () => void;
   addGarageVehicle: (vehicle: Omit<GarageVehicle, 'id' | 'odometer' | 'dueAlert'>) => void;
   removeGarageVehicle: (id: string) => void;
-  placeOrder: (input: {
-    paymentMethod: PaymentMethod;
-    deliveryDistrict: string;
-    bankReference?: string;
-    slipFileName?: string;
-  }) => CustomerOrder | null;
+  refreshOrders: () => Promise<void>;
+  clearAccountOrders: () => void;
+  recoverGuestOrder: (key: string) => Promise<void>;
+  recordOrder: (order: CustomerOrder) => void;
   showToast: (text: string) => void;
 }
 
@@ -88,14 +62,16 @@ const MarketplaceContext = React.createContext<MarketplaceContextValue | null>(n
 
 export function MarketplaceProvider({ children }: { children: React.ReactNode }) {
   const [activeVehicleFilter, setActiveVehicleFilterState] = React.useState<string>('');
-  const [cart, setCart] = React.useState<CartItem[]>(DEFAULT_CART);
+  const [cart, setCart] = React.useState<CartItem[]>([]);
   const [wishlistIds, setWishlistIds] = React.useState<string[]>([]);
-  const [garageVehicles, setGarageVehicles] = React.useState<GarageVehicle[]>(
-    INITIAL_GARAGE_VEHICLES
-  );
-  const [orders, setOrders] = React.useState<CustomerOrder[]>(INITIAL_ORDERS);
+  const [garageVehicles, setGarageVehicles] = React.useState<GarageVehicle[]>([]);
+  const [guestOrders, setGuestOrders] = React.useState<CustomerOrder[]>([]);
+  const [accountOrders, setAccountOrders] = React.useState<CustomerOrder[]>([]);
+  const accountGeneration = React.useRef(0);
+  const orders = React.useMemo(() => [...accountOrders, ...guestOrders].sort((a, b) => b.date.localeCompare(a.date)),
+    [accountOrders, guestOrders]);
   const [isCartOpen, setIsCartOpen] = React.useState(false);
-  const [compareProductId, setCompareProductId] = React.useState<string | null>(null);
+  const [compareProduct, setCompareProduct] = React.useState<MarketplaceProduct | null>(null);
   const [toasts, setToasts] = React.useState<ToastMessage[]>([]);
   const [hydrated, setHydrated] = React.useState(false);
 
@@ -104,14 +80,14 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as PersistedState;
-        if (parsed.version === 1) {
+        if (parsed.version === 1 || parsed.version === 2) {
           if (typeof parsed.activeVehicleFilter === 'string') {
             setActiveVehicleFilterState(parsed.activeVehicleFilter);
           }
-          if (Array.isArray(parsed.cart)) setCart(parsed.cart);
+          if (parsed.version === 2 && Array.isArray(parsed.cart)) setCart(parsed.cart);
           if (Array.isArray(parsed.wishlistIds)) setWishlistIds(parsed.wishlistIds);
           if (Array.isArray(parsed.garageVehicles)) setGarageVehicles(parsed.garageVehicles);
-          if (Array.isArray(parsed.orders)) setOrders(parsed.orders);
+          if (parsed.version === 2 && Array.isArray(parsed.orders)) setGuestOrders(parsed.orders.filter((order) => order.trackingKey));
         }
       }
     } catch {
@@ -125,18 +101,18 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
     if (!hydrated) return;
     try {
       const payload: PersistedState = {
-        version: 1,
+        version: 2,
         activeVehicleFilter,
         cart,
         wishlistIds,
         garageVehicles,
-        orders,
+        orders: guestOrders,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore quota errors
     }
-  }, [hydrated, activeVehicleFilter, cart, wishlistIds, garageVehicles, orders]);
+  }, [hydrated, activeVehicleFilter, cart, wishlistIds, garageVehicles, guestOrders]);
 
   const showToast = React.useCallback((text: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -170,8 +146,16 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const addToCart = React.useCallback(
     (product: MarketplaceProduct, selectedOffer?: MerchantOffer) => {
+      if (checkPartFitment(product.fitmentRules, readVehicleSelection(activeVehicleFilter)) === 'DOES_NOT_FIT') {
+        showToast('This part does not fit your selected vehicle.');
+        return;
+      }
       const offer = selectedOffer ?? product.otherOffers[0];
-      const offerId = offer ? offer.offerId : `${product.id}-PRIMARY`;
+      if (!offer || offer.stockQty <= 0) {
+        showToast('This offer is out of stock.');
+        return;
+      }
+      const offerId = offer.offerId;
       const shopName = offer ? offer.shopName : product.primaryShopName;
       const unitPriceLkr = offer ? offer.salePriceLkr : product.salePriceLkr;
 
@@ -186,6 +170,8 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
           ...prev,
           {
             productId: product.id,
+            productName: product.name,
+            fitmentRules: product.fitmentRules,
             offerId,
             shopName,
             unitPriceLkr,
@@ -195,7 +181,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       });
       showToast(`Added ${product.name} (${shopName}) to cart`);
     },
-    [showToast]
+    [activeVehicleFilter, showToast]
   );
 
   const updateCartQty = React.useCallback((offerId: string, delta: number) => {
@@ -246,66 +232,51 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
 
   const cartTotalLkr = cart.length > 0 ? cartSubtotalLkr + DELIVERY_FEE_LKR : 0;
 
-  const placeOrder = React.useCallback(
-    (input: {
-      paymentMethod: PaymentMethod;
-      deliveryDistrict: string;
-      bankReference?: string;
-      slipFileName?: string;
-    }): CustomerOrder | null => {
-      if (cart.length === 0) return null;
+  const recordOrder = React.useCallback((order: CustomerOrder) => {
+    const storeOrder = order.trackingKey ? setGuestOrders : setAccountOrders;
+    storeOrder((previous) => [order, ...previous.filter((entry) => entry.orderNumber !== order.orderNumber)]);
+    setCart([]);
+    setIsCartOpen(false);
+    showToast(`Order ${order.orderNumber} received.`);
+  }, [showToast]);
 
-      const orderNumber = `ORD-2026-${Math.floor(8850 + Math.random() * 900)}`;
-      const grouped = new Map<string, CartItem[]>();
-      for (const item of cart) {
-        const list = grouped.get(item.shopName) ?? [];
-        list.push(item);
-        grouped.set(item.shopName, list);
-      }
+  const clearAccountOrders = React.useCallback(() => {
+    accountGeneration.current += 1;
+    setAccountOrders([]);
+  }, []);
 
-      const subOrders = Array.from(grouped.entries()).map(([shopName, items], idx) => ({
-        merchantOrderId: `MO-${9920 + idx}`,
-        shopName,
-        fulfillmentLabel: shopName.includes('Warehouse')
-          ? 'SpareSell Central Warehouse Dispatch'
-          : 'Partner Shop → SpareSell Courier',
-        status: 'PROCESSING' as const,
-        itemsSummary: items
-          .map((item) => {
-            const product = PRODUCTS_BY_ID.get(item.productId);
-            const name = product ? product.name : item.productId;
-            return `${item.qty}x ${name} (${formatLkr(item.unitPriceLkr * item.qty)})`;
-          })
-          .join(' • '),
-      }));
+  const fetchGuestOrders = React.useCallback(async (keys: string[]) => {
+    const response = await fetch('/api/v1/order-tracking', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keys }),
+    });
+    if (!response.ok) throw new Error('Could not check guest orders');
+    return (await response.json() as { orders: CustomerOrder[] }).orders;
+  }, []);
 
-      const newOrder: CustomerOrder = {
-        orderNumber,
-        date: new Date().toISOString().slice(0, 10),
-        paymentMethod: input.paymentMethod,
-        paymentStatus:
-          input.paymentMethod === 'BANK_SLIP'
-            ? 'AWAITING_SLIP_VERIFICATION'
-            : 'COD_PENDING_CONFIRMATION',
-        bankReference: input.bankReference,
-        slipFileName: input.slipFileName,
-        deliveryDistrict: input.deliveryDistrict,
-        totalLkr: cartSubtotalLkr + DELIVERY_FEE_LKR,
-        subOrders,
-      };
+  const recoverGuestOrder = React.useCallback(async (key: string) => {
+    const [order] = await fetchGuestOrders([key.trim()]);
+    if (!order) throw new Error('Order not found');
+    setGuestOrders((current) => [order, ...current.filter((entry) => entry.orderNumber !== order.orderNumber)]);
+  }, [fetchGuestOrders]);
 
-      setOrders((prev) => [newOrder, ...prev]);
-      setCart([]);
-      setIsCartOpen(false);
-      showToast(
-        input.paymentMethod === 'BANK_SLIP'
-          ? `Order ${orderNumber} placed — Bank Slip sent for Admin review`
-          : `Order ${orderNumber} confirmed for Cash on Delivery`
-      );
-      return newOrder;
-    },
-    [cart, cartSubtotalLkr, showToast]
-  );
+  const refreshOrders = React.useCallback(async () => {
+    const generation = accountGeneration.current;
+    const keys = guestOrders.flatMap((order) => order.trackingKey ?? []).slice(0, 50);
+    const loadAccount = async () => {
+      const response = await fetch('/api/v1/order-tracking', { cache: 'no-store' });
+      if (!response.ok) throw new Error('Could not load account orders');
+      const data = await response.json() as { orders: CustomerOrder[] };
+      if (generation === accountGeneration.current) setAccountOrders(data.orders);
+    };
+    const loadGuest = async () => {
+      if (!keys.length) return;
+      const refreshed = await fetchGuestOrders(keys);
+      const byNumber = new Map(refreshed.map((order) => [order.orderNumber, order]));
+      setGuestOrders((previous) => previous.map((order) => byNumber.get(order.orderNumber) ?? order));
+    };
+    await Promise.all([loadAccount(), loadGuest()]);
+  }, [fetchGuestOrders, guestOrders]);
 
   const value = React.useMemo<MarketplaceContextValue>(
     () => ({
@@ -319,16 +290,20 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       toggleWishlist,
       isCartOpen,
       setIsCartOpen,
-      compareProductId,
-      setCompareProductId,
+      compareProduct,
+      setCompareProduct,
       garageVehicles,
       orders,
       addToCart,
       updateCartQty,
+      replaceCart: setCart,
       clearCart,
       addGarageVehicle,
       removeGarageVehicle,
-      placeOrder,
+      refreshOrders,
+      clearAccountOrders,
+      recoverGuestOrder,
+      recordOrder,
       showToast,
     }),
     [
@@ -341,7 +316,7 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       wishlistIds,
       toggleWishlist,
       isCartOpen,
-      compareProductId,
+      compareProduct,
       garageVehicles,
       orders,
       addToCart,
@@ -349,7 +324,10 @@ export function MarketplaceProvider({ children }: { children: React.ReactNode })
       clearCart,
       addGarageVehicle,
       removeGarageVehicle,
-      placeOrder,
+      refreshOrders,
+      clearAccountOrders,
+      recoverGuestOrder,
+      recordOrder,
       showToast,
     ]
   );

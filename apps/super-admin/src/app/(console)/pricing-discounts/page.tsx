@@ -1,3 +1,4 @@
+import { listLiveProducts } from '@/server/services/live-catalog';
 import * as React from 'react';
 import { requireRole } from '@/server/auth/session';
 import { catalogStore } from '@/server/services/catalog-store';
@@ -17,7 +18,7 @@ export default async function PricingDiscountsPage({
   await requireRole(['SUPER_ADMIN', 'CATALOG_CURATOR']);
 
   const params = searchParams ? await searchParams : {};
-  const products = catalogStore.getAllProducts();
+  const products = await listLiveProducts();
   const alerts = marginService.getAlerts();
   const summary = marginService.getSummary();
 

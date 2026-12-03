@@ -1,3 +1,4 @@
+import { posFailure } from '@/server/services/persistent-pos';
 import { NextRequest } from 'next/server';
 import { updateCustomerSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
@@ -5,7 +6,7 @@ import {
   getCustomerPurchaseHistory,
   getShopCustomer,
   updateShopCustomer,
-} from '@/server/services/tenant-store';
+} from '@/server/services/persistent-pos';
 
 interface Context {
   params: Promise<{ id: string }>;
@@ -16,12 +17,12 @@ export async function GET(_request: NextRequest, context: Context) {
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
-  const customer = getShopCustomer(auth.session.shopId, id);
+  const customer = await getShopCustomer(auth.session.shopId, id);
   if (!customer) {
     return noStoreJson({ error: 'Customer not found' }, 404);
   }
 
-  const purchaseHistory = getCustomerPurchaseHistory(
+  const purchaseHistory = await getCustomerPurchaseHistory(
     auth.session.shopId,
     customer.phone
   );
@@ -52,7 +53,7 @@ export async function PATCH(request: NextRequest, context: Context) {
       );
     }
 
-    const result = updateShopCustomer(
+    const result = await updateShopCustomer(
       auth.session.shopId,
       id,
       parsed.data,
@@ -66,7 +67,8 @@ export async function PATCH(request: NextRequest, context: Context) {
     }
 
     return noStoreJson({ customer: result.data });
-  } catch {
-    return noStoreJson({ error: 'Invalid JSON payload' }, 400);
+  } catch (error) {
+    const failure = posFailure(error);
+    return noStoreJson({ error: failure.error }, failure.status);
   }
 }

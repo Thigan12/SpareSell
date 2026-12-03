@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { orderPaymentStore } from '@/server/services/order-payment-store';
+import { confirmLiveCod } from '@/server/services/live-orders';
 
 export async function POST(
   request: NextRequest,
@@ -17,19 +17,11 @@ export async function POST(
   const { id } = await params;
 
   try {
-    const body = await request.json().catch(() => ({}));
-    const { notes } = body;
-
     const ipAddress =
       request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
       '127.0.0.1';
 
-    const order = orderPaymentStore.confirmCodOrder(
-      id,
-      auth.user,
-      ipAddress,
-      notes
-    );
+    const order = await confirmLiveCod(id, auth.user, ipAddress);
 
     return NextResponse.json({
       success: true,

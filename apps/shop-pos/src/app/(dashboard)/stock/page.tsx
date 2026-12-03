@@ -5,7 +5,7 @@ import { getServerShopSession } from '@/server/auth/session';
 import {
   listArrivalBatches,
   listShopStock,
-} from '@/server/services/tenant-store';
+} from '@/server/services/persistent-pos';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,8 +15,8 @@ export default async function StockPage() {
     redirect('/login');
   }
 
-  const items = listShopStock(session.shopId, session.role);
-  const batches = listArrivalBatches(session.shopId);
+  const items = await listShopStock(session.shopId, session.role);
+  const batches = await listArrivalBatches(session.shopId);
 
   return (
     <StockManagerClient

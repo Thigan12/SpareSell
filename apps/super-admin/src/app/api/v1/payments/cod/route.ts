@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { orderPaymentStore } from '@/server/services/order-payment-store';
+import { listLiveOrders, getLivePaymentSummary } from '@/server/services/live-orders';
 
 export async function GET(request: NextRequest) {
   const auth = authenticateAdminApi(request, [
@@ -14,18 +14,13 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const search = searchParams.get('search') || undefined;
 
-  const orders = orderPaymentStore
-    .getAllOrders({ paymentStatus: 'COD_PENDING_CONFIRMATION', search })
-    .concat(
-      searchParams.get('includeConfirmed') === 'true'
-        ? orderPaymentStore.getAllOrders({
-            paymentStatus: 'COD_CONFIRMED',
-            search,
-          })
-        : []
-    );
-
-  const summary = orderPaymentStore.getPaymentSummary();
+  const [pending, confirmed, summary] = await Promise.all([
+    listLiveOrders({ paymentStatus: 'COD_PENDING_CONFIRMATION', search }),
+    searchParams.get('includeConfirmed') === 'true'
+      ? listLiveOrders({ paymentStatus: 'COD_CONFIRMED', search }) : [],
+    getLivePaymentSummary(),
+  ]);
+  const orders = pending.concat(confirmed);
 
   return NextResponse.json({
     orders,

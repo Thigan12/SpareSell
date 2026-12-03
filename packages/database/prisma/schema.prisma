@@ -1,0 +1,650 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// -----------------------------------------------------------------------------
+// 1. Super Admin, Staff Authentication & System Audit Log
+// -----------------------------------------------------------------------------
+
+enum SuperAdminRole {
+  SUPER_ADMIN
+  CATALOG_CURATOR
+  FINANCE_AUDITOR
+  WAREHOUSE_DISPATCHER
+}
+
+model SuperAdminUser {
+  id           String         @id @default(uuid())
+  email        String         @unique
+  passwordHash String
+  fullName     String
+  role         SuperAdminRole @default(SUPER_ADMIN)
+  phone        String?
+  avatarUrl    String?
+  isActive     Boolean        @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  sessions     StaffSession[]
+  auditLogs    SuperAdminAuditLog[]
+
+  @@map("super_admin_users")
+}
+
+model StaffSession {
+  id           String         @id @default(uuid())
+  userId       String
+  sessionToken String         @unique
+  ipAddress    String?
+  userAgent    String?
+  expiresAt    DateTime
+  createdAt    DateTime       @default(now())
+
+  user         SuperAdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("staff_sessions")
+}
+
+model SuperAdminAuditLog {
+  id         String         @id @default(uuid())
+  timestamp  DateTime       @default(now())
+  actorId    String
+  actorName  String
+  actorRole  SuperAdminRole
+  action     String         // e.g. "MARGIN_ALERT_RESOLVE", "BANK_SLIP_APPROVE"
+  entityType String         // e.g. "CATALOG_PRODUCT", "BANK_SLIP"
+  entityId   String
+  summary    String
+  ipAddress  String?
+  diffJson   Json?
+
+  actor      SuperAdminUser? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([action])
+  @@index([entityType, entityId])
+  @@map("super_admin_audit_logs")
+}
+
+// -----------------------------------------------------------------------------
+// 2. Partner Merchant Shops & Multi-Tenancy
+// -----------------------------------------------------------------------------
+
+model PartnerShop {
+  id                         String    @id @default(uuid())
+  name                       String
+  slug                       String    @unique
+  code                       String    @unique // e.g. "SHP-01"
+  address                    String
+  city                       String
+  district                   String
+  phone                      String
+  email                      String
+  isVerified                 Boolean   @default(false)
+  bankName                   String
+  bankAccountName            String
+  bankAccountNumber          String
+  bankBranchCode             String?
+  activeStatus               String    @default("ACTIVE") // ACTIVE, SUSPENDED, PENDING_REVIEW
+  centralWarehouseDistanceKm Float     @default(15.0)
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
+
+  shopUsers                  ShopUser[]
+  shopCustomers              ShopCustomer[]
+  offers                     ShopPartOffer[]
+  subOrders                  AdminSubOrder[]
+  settlements                PartnerShopSettlement[]
+  curationFeedItems          RawCurationFeedItem[]
+  posInvoices                PosInvoice[]
+  posWorkspace               ShopPosWorkspace?
+
+  @@map("partner_shops")
+}
+
+model ShopUser {
+  id        String      @id @default(uuid())
+  shopId    String
+  username  String      @unique
+  fullName  String
+  role      String      @default("CASHIER") // OWNER, MANAGER, CASHIER
+  pinHash   String
+  isActive  Boolean     @default(true)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  shop      PartnerShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@map("shop_users")
+}
+
+model ShopCustomer {
+  id                String      @id @default(uuid())
+  shopId            String
+  name              String
+  phone             String
+  email             String?
+  vehicleModel      String?
+  vehiclePlate      String?
+  creditBalanceLkr  Int         @default(0)
+  totalPurchasesLkr Int         @default(0)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  shop              PartnerShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([phone])
+  @@map("shop_customers")
+}
+
+// -----------------------------------------------------------------------------
+// 3. Master Catalog, Multi-Merchant Offers & Margin Protection
+// -----------------------------------------------------------------------------
+
+enum PartCondition {
+  NEW_OEM
+  NEW_AFTERMARKET
+  RECONDITIONED
+}
+
+enum DiscountType {
+  NONE
+  PERCENTAGE
+  FIXED_LKR
+}
+
+enum MarginStatus {
+  HEALTHY
+  WARNING
+  CRITICAL_LOSS
+}
+
+enum MarginAlertTrigger {
+  ARRIVAL_PRICE_HIKE
+  COMPETITOR_UNDERCUT
+  PROMOTIONAL_DISCOUNT
+  MANUAL_AUDIT
+}
+
+model MasterCatalogProduct {
+  id                 String         @id @default(uuid())
+  sku                String         @unique
+  name               String
+  brand              String
+  mpn                String
+  category           String
+  condition          PartCondition  @default(NEW_OEM)
+  shortDescription   String
+  specificationsJson Json?
+  fitmentNote        String?
+  compatibleVehicles Json?
+  salePriceLkr       Int
+  regularPriceLkr    Int?
+  discountType       DiscountType   @default(NONE)
+  discountValue      Int            @default(0)
+  discountBadge      String?
+  imageWebp          String
+  isPublished        Boolean        @default(false)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  offers             ShopPartOffer[]
+  marginAlerts       MarginAlert[]
+  warehouseItem      CentralWarehouseItem?
+
+  @@index([category])
+  @@index([brand])
+  @@index([isPublished])
+  @@map("master_catalog_products")
+}
+
+model ShopPartOffer {
+  id               String               @id @default(uuid())
+  productId        String
+  shopId           String
+  shopPartName     String
+  shopSku          String
+  shopBasePriceLkr Int
+  stockQty         Int                  @default(0)
+  rackLocation     String?
+  isPrimaryOffer   Boolean              @default(false)
+  lastArrivalDate  DateTime             @default(now())
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  product          MasterCatalogProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shop             PartnerShop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, shopId])
+  @@index([shopId])
+  @@index([isPrimaryOffer])
+  @@map("shop_part_offers")
+}
+
+model RawCurationFeedItem {
+  id                 String      @id @default(uuid())
+  shopId             String
+  rawPartName        String
+  rawBrand           String
+  suggestedOemOrMpn  String?
+  category           String
+  stockQty           Int
+  rackLocation       String?
+  shopBasePriceLkr   Int
+  isCurated          Boolean     @default(false)
+  isDismissed        Boolean     @default(false)
+  createdAt          DateTime    @default(now())
+
+  shop               PartnerShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([isCurated, isDismissed])
+  @@map("raw_curation_feed_items")
+}
+
+model MarginAlert {
+  id                  String             @id @default(uuid())
+  productId           String
+  shopId              String
+  websiteSalePriceLkr Int
+  shopBasePriceLkr    Int
+  grossMarginLkr      Int
+  marginPercent       Float
+  status              MarginStatus
+  triggeredBy         MarginAlertTrigger
+  isAcknowledged      Boolean            @default(false)
+  notes               String?
+  createdAt           DateTime           @default(now())
+  resolvedAt          DateTime?
+  resolvedBy          String?
+
+  product             MasterCatalogProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([status, isAcknowledged])
+  @@index([productId])
+  @@map("margin_alerts")
+}
+
+// -----------------------------------------------------------------------------
+// 4. Customer Orders & Multi-Merchant Splitting
+// -----------------------------------------------------------------------------
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  CASH_ON_DELIVERY
+  CARD_ONLINE
+}
+
+enum MasterPaymentStatus {
+  AWAITING_SLIP_VERIFICATION
+  SLIP_APPROVED
+  SLIP_REJECTED
+  COD_PENDING_CONFIRMATION
+  COD_CONFIRMED
+  CANCELLED
+}
+
+enum AdminSubOrderStatus {
+  PENDING_APPROVAL
+  ROUTED_TO_SHOP
+  PACKING
+  READY_FOR_COURIER
+  CROSS_DOCK_TRANSIT
+  AT_CENTRAL_HUB
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+model MasterCustomerOrder {
+  id                       String              @id @default(uuid())
+  orderNumber              String              @unique
+  checkoutKey              String?             @unique
+  checkoutFingerprint      String?
+  customerName             String
+  marketplaceCustomerId    String?
+  marketplaceCustomer      MarketplaceCustomer? @relation(fields: [marketplaceCustomerId], references: [id], onDelete: Restrict)
+  customerPhone            String
+  customerEmail            String?
+  deliveryAddress          String
+  deliveryDistrict         String
+  deliveryPostalCode       String?
+  deliveryNotes            String?
+  paymentMethod            PaymentMethod
+  paymentStatus            MasterPaymentStatus
+  subtotalLkr              Int
+  deliveryFeeLkr           Int                 @default(0)
+  totalLkr                 Int
+  isCrossDockConsolidation Boolean             @default(false)
+  expiresAt                DateTime?
+  cancelledReason          String?
+  createdAt                DateTime            @default(now())
+  updatedAt                DateTime            @updatedAt
+
+  subOrders                AdminSubOrder[]
+  bankSlip                 BankSlipRecord?
+
+  @@index([customerPhone])
+  @@index([marketplaceCustomerId])
+  @@index([paymentStatus])
+  @@map("master_customer_orders")
+}
+
+model AdminSubOrder {
+  id                     String              @id @default(uuid())
+  masterOrderId          String
+  subOrderNumber         String              @unique
+  shopId                 String
+  status                 AdminSubOrderStatus @default(PENDING_APPROVAL)
+  basePayoutTotalLkr     Int
+  customerSubtotalLkr    Int
+  platformGrossMarginLkr Int
+  courierPartner         String?
+  waybillCode            String?
+  dispatchBatchId        String?
+  dispatchBatch          WarehouseDispatchBatch? @relation(fields: [dispatchBatchId], references: [id], onDelete: Restrict)
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  masterOrder            MasterCustomerOrder @relation(fields: [masterOrderId], references: [id], onDelete: Cascade)
+  shop                   PartnerShop         @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  items                  SubOrderItem[]
+
+  @@index([dispatchBatchId])
+  @@index([masterOrderId])
+  @@index([shopId])
+  @@index([status])
+  @@map("admin_sub_orders")
+}
+
+model SubOrderItem {
+  id                         String        @id @default(uuid())
+  subOrderId                 String
+  productId                  String
+  manufacturerPartNumber     String?
+  brand                      String?
+  unitsPerPack               Int?
+  name                       String
+  sku                        String
+  qty                        Int
+  customerUnitPriceLkr       Int
+  customerLineTotalLkr       Int
+  lineBasePayoutLkr          Int
+  linePlatformGrossMarginLkr Int
+
+  subOrder                   AdminSubOrder @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+
+  @@index([subOrderId])
+  @@map("sub_order_items")
+}
+
+// -----------------------------------------------------------------------------
+// 5. Bank Slip Verification & Duplicate Reference Protection
+// -----------------------------------------------------------------------------
+
+enum BankSlipVerificationStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPECTED_FRAUD
+}
+
+model BankSlipRecord {
+  id                    String                     @id @default(uuid())
+  orderId               String                     @unique
+  orderNumber           String
+  customerName          String
+  customerPhone         String
+  depositBankName       String
+  depositAmountLkr      Int
+  expectedOrderTotalLkr Int
+  bankReference         String                     // Unique bank ref or indexed for fraud detection
+  slipFileBytes         Bytes?
+  slipFileUrl           String
+  slipFileName          String
+  fileMimeType          String
+  fileSizeBytes         Int
+  verificationStatus    BankSlipVerificationStatus @default(PENDING_REVIEW)
+  rejectionReason       String?
+  rejectionNotes        String?
+  isDuplicateReference  Boolean                    @default(false)
+  verifiedBy            String?
+  verifiedAt            DateTime?
+  uploadedAt            DateTime                   @default(now())
+
+  order                 MasterCustomerOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([bankReference])
+  @@index([verificationStatus])
+  @@map("bank_slip_records")
+}
+
+// -----------------------------------------------------------------------------
+// 6. Central Warehouse Inventory & Dispatch Batches
+// -----------------------------------------------------------------------------
+
+model CentralWarehouseItem {
+  id                 String               @id @default(uuid())
+  productId          String               @unique
+  sku                String               @unique
+  name               String
+  brand              String
+  barcode            String               @unique
+  binLocation        String               // e.g. "WH-A-01-R02-S1-B04"
+  category           String
+  unitCostLkr        Int
+  onHandQty          Int                  @default(0)
+  reservedQty        Int                  @default(0)
+  availableQty       Int                  @default(0)
+  lowStockThreshold  Int                  @default(10)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  product            MasterCatalogProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+  stockAdjustments   WarehouseStockAdjustment[]
+
+  @@index([binLocation])
+  @@map("central_warehouse_items")
+}
+
+model WarehouseStockAdjustment {
+  id              String               @id @default(uuid())
+  warehouseItemId String
+  delta           Int
+  reason          String
+  performedBy     String
+  createdAt       DateTime             @default(now())
+
+  warehouseItem   CentralWarehouseItem @relation(fields: [warehouseItemId], references: [id], onDelete: Cascade)
+
+  @@index([warehouseItemId])
+  @@map("warehouse_stock_adjustments")
+}
+
+model WarehouseDispatchBatch {
+  id                 String    @id @default(uuid())
+  batchCode          String    @unique // e.g. "DISP-KOO-20261128-01"
+  courierPartner     String
+  manifestFileUrl    String?
+  status             String    @default("PREPARING") // PREPARING, DISPATCHED_TO_COURIER
+  totalParcelsCount  Int       @default(0)
+  dispatchedAt       DateTime?
+  dispatchedBy       String?
+  subOrders          AdminSubOrder[]
+  createdAt          DateTime  @default(now())
+
+  @@map("warehouse_dispatch_batches")
+}
+
+// -----------------------------------------------------------------------------
+// 7. Partner Shop Settlements (Fortnightly Ledger)
+// -----------------------------------------------------------------------------
+
+model PartnerShopSettlement {
+  id                    String      @id @default(uuid())
+  shopId                String
+  grossBasePayoutLkr    Int
+  returnDeductionsLkr   Int         @default(0)
+  netPayoutLkr          Int
+  fulfilledOrdersCount  Int         @default(0)
+  status                String      @default("PENDING_PAYOUT") // PENDING_PAYOUT, SETTLED
+  paymentReference      String?
+  settledAt             DateTime?
+  periodStart           DateTime
+  periodEnd             DateTime
+  createdAt             DateTime    @default(now())
+
+  shop                  PartnerShop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+
+  @@index([shopId])
+  @@index([status])
+  @@map("partner_shop_settlements")
+}
+
+// -----------------------------------------------------------------------------
+// 8. POS Terminal Billing & Invoices
+// -----------------------------------------------------------------------------
+
+model PosInvoice {
+  id            String      @id @default(uuid())
+  shopId        String
+  invoiceNumber String      @unique
+  cashierId     String
+  customerId    String?
+  subtotalLkr   Int
+  discountLkr   Int         @default(0)
+  taxLkr        Int         @default(0)
+  totalLkr      Int
+  paymentMethod String      @default("CASH") // CASH, CARD, CREDIT
+  status        String      @default("COMPLETED")
+  itemsJson     Json
+  createdAt     DateTime    @default(now())
+
+  shop          PartnerShop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@index([invoiceNumber])
+  @@map("pos_invoices")
+}
+
+model MarketplaceCustomer {
+  id                 String   @id @default(uuid())
+  email              String   @unique
+  fullName           String
+  phone              String
+  passwordHash       String
+  emailVerifiedAt    DateTime?
+  savedAddressesJson Json?
+  createdAt          DateTime @default(now())
+  sessions           MarketplaceSession[]
+  authTokens         MarketplaceAuthToken[]
+  orders             MasterCustomerOrder[]
+
+  @@map("marketplace_customers")
+}
+
+model MarketplaceAuthToken {
+  id         String    @id @default(uuid())
+  customerId String
+  purpose    String    // "EMAIL_VERIFY" | "PASSWORD_RESET"
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  customer   MarketplaceCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, purpose])
+  @@map("marketplace_auth_tokens")
+}
+
+model TransactionalEmailLog {
+  id                String   @id @default(uuid())
+  toEmail           String
+  template          String
+  subject           String
+  status            String   // "SENT" | "FAILED" | "SKIPPED"
+  providerMessageId String?
+  errorMessage      String?
+  entityId          String?
+  createdAt         DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@index([toEmail])
+  @@map("transactional_email_logs")
+}
+
+model MarketplaceSession {
+  tokenHash  String   @id
+  customerId String
+  expiresAt  DateTime
+  customer   MarketplaceCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@map("marketplace_sessions")
+}
+
+model MerchantApplication {
+  id         String   @id @default(uuid())
+  shopName   String
+  city       String
+  ownerEmail String
+  brNumber   String   @unique
+  createdAt  DateTime @default(now())
+
+  @@map("merchant_applications")
+}
+
+model MarketplaceSupportTicket {
+  id              String   @id @default(uuid())
+  orderNumber     String
+  category        String
+  description     String
+  source          String   @default("CUSTOMER")
+  status          String   @default("OPEN")
+  accessTokenHash String?  @unique
+  shopId          String?
+  subOrderId      String?
+  orderItemId     String?
+  customerEmail   String?
+  assignedToEmail String?
+  resolvedAt      DateTime?
+  createdAt       DateTime @default(now())
+  replies         MarketplaceSupportReply[]
+
+  @@index([orderNumber])
+  @@index([shopId, subOrderId])
+  @@index([status, createdAt])
+  @@map("marketplace_support_tickets")
+}
+
+model MarketplaceSupportReply {
+  id         String   @id @default(uuid())
+  ticketId   String
+  authorRole String
+  message    String
+  createdAt  DateTime @default(now())
+  ticket     MarketplaceSupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("marketplace_support_replies")
+}
+
+model ShopPosWorkspace {
+  shopId    String      @id
+  state     Json
+  updatedAt DateTime    @updatedAt
+  shop      PartnerShop @relation(fields: [shopId], references: [id], onDelete: Restrict)
+
+  @@map("shop_pos_workspaces")
+}

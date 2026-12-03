@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type {
   CentralWarehouseStockItem,
   SuperAdminSessionUser,
@@ -113,7 +114,7 @@ const INITIAL_BATCHES: WarehouseDispatchBatch[] = [
     subOrderIds: ['sub-8891-cgm', 'sub-8891-jas'],
     totalParcelsCount: 2,
     status: 'PREPARING',
-    manifestPdfUrl: '/manifests/manifest-kmb-20261128-01.pdf',
+    manifestPdfUrl: '/api/v1/warehouse/manifest?batchId=' + encodeURIComponent('batch-kmb-20261128-01'),
     createdAt: '2026-11-28T10:00:00.000Z',
   },
 ];
@@ -252,24 +253,46 @@ class WarehouseService {
     );
   }
 
+  public getEligibleSubOrders() {
+    const assigned = new Set(this.batches.flatMap((batch) => batch.subOrderIds));
+    return orderPaymentStore.getAllOrders()
+      .filter((order) => ['SLIP_APPROVED', 'COD_CONFIRMED', 'PAID_ONLINE'].includes(order.paymentStatus))
+      .flatMap((order) => order.subOrders)
+      .filter((order) => !assigned.has(order.id) &&
+        ['PACKING', 'AT_CENTRAL_HUB', 'READY_FOR_COURIER'].includes(order.status))
+      .map(({ id, subOrderNumber }) => ({ id, subOrderNumber }));
+  }
+
   public createDispatchBatch(
     courierPartner: string,
     subOrderIds: string[],
     user: SuperAdminSessionUser,
     ipAddress?: string
   ): WarehouseDispatchBatch {
+    if (new Set(subOrderIds).size !== subOrderIds.length) {
+      throw new Error('A dispatch batch cannot contain duplicate sub-orders');
+    }
+    const assignedIds = new Set(this.batches.flatMap((batch) => batch.subOrderIds));
+    for (const subId of subOrderIds) {
+      if (assignedIds.has(subId)) {
+        throw new Error(`Sub-order ${subId} is already assigned to a batch`);
+      }
+      orderPaymentStore.validateSubOrderTransition(subId, 'READY_FOR_COURIER');
+    }
+
+    const batchId = randomUUID();
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const prefix = courierPartner.slice(0, 3).toUpperCase();
-    const batchCode = `DISP-${prefix}-${dateStr}-${Math.floor(10 + Math.random() * 90)}`;
+    const batchCode = `DISP-${prefix}-${dateStr}-${batchId}`;
 
     const newBatch: WarehouseDispatchBatch = {
-      id: `batch-${Date.now()}`,
+      id: batchId,
       batchCode,
       courierPartner,
       subOrderIds,
       totalParcelsCount: subOrderIds.length,
       status: 'PREPARING',
-      manifestPdfUrl: `/manifests/manifest-${batchCode.toLowerCase()}.pdf`,
+      manifestPdfUrl: `/api/v1/warehouse/manifest?batchId=${encodeURIComponent(batchId)}`,
       createdAt: new Date().toISOString(),
     };
 
@@ -277,7 +300,7 @@ class WarehouseService {
 
     // Update waybill code on sub-orders
     subOrderIds.forEach((subId, idx) => {
-      const waybill = `${prefix}-${dateStr}-${1001 + idx}`;
+      const waybill = `${batchCode}-${idx + 1}`;
       orderPaymentStore.updateSubOrderStatus(
         subId,
         'READY_FOR_COURIER',
@@ -311,6 +334,11 @@ class WarehouseService {
   ): WarehouseDispatchBatch {
     const batch = this.batches.find((b) => b.id === batchId);
     if (!batch) throw new Error(`Dispatch batch ${batchId} not found`);
+
+    if (batch.status !== 'PREPARING') return batch;
+    for (const subId of batch.subOrderIds) {
+      orderPaymentStore.validateSubOrderTransition(subId, 'DISPATCHED');
+    }
 
     batch.status = 'DISPATCHED_TO_COURIER';
     batch.dispatchedAt = new Date().toISOString();

@@ -20,7 +20,9 @@ import { CategoryCarousel } from '@/components/product/category-carousel';
 import { ProductCard } from '@/components/product/product-card';
 import { JsonLdScript } from '@/components/seo/json-ld-script';
 import { BrandMarquee } from '@/components/vehicle/brand-marquee';
-import { MARKETPLACE_PRODUCTS } from '@/lib/mock-data';
+import { getMarketplaceCatalog } from '@/server/catalog';
+
+export const dynamic = 'force-dynamic';
 
 const SPECIAL_OFFER_DEALS = [
   {
@@ -74,14 +76,15 @@ const TYRE_SIZE_SHORTCUTS = [
   },
 ] as const;
 
-export default function HomePage() {
-  const featuredProducts = MARKETPLACE_PRODUCTS.slice(0, 4);
+export default async function HomePage() {
+  const products = await getMarketplaceCatalog();
+  const featuredProducts = products.slice(0, 4);
   const newArrivalIds = new Set(['PRD-005', 'PRD-006', 'PRD-009', 'PRD-010']);
-  const newArrivalProducts = MARKETPLACE_PRODUCTS.filter((p) =>
+  const newArrivalProducts = products.filter((p) =>
     newArrivalIds.has(p.id)
   );
   const tyreSectionIds = new Set(['PRD-011', 'PRD-012', 'PRD-013', 'PRD-010']);
-  const tyreProducts = MARKETPLACE_PRODUCTS.filter((p) =>
+  const tyreProducts = products.filter((p) =>
     tyreSectionIds.has(p.id)
   );
 
@@ -165,7 +168,7 @@ export default function HomePage() {
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-[#EF1717] shrink-0" aria-hidden="true" />
               <span className="font-heading font-semibold text-white truncate">
-                100% Fitment Guarantee
+                Vehicle fitment checks
               </span>
             </div>
           </div>

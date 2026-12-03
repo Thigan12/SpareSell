@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const SHOP_SESSION_COOKIE = 'sparesell_pos_session';
+const SHOP_SESSION_COOKIE = process.env.NODE_ENV === 'production'
+  ? 'sparesell_pos_session_v2'
+  : 'sparesell_pos_session';
 
 const SESSION_SECRET =
   process.env.SPARESELL_POS_SECRET ??

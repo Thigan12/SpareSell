@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { orderPaymentStore } from '@/server/services/order-payment-store';
+import { listLiveSlips, getLivePaymentSummary } from '@/server/services/live-orders';
 import type { BankSlipVerificationStatus } from '@sparesell/shared';
 
 export async function GET(request: NextRequest) {
@@ -17,8 +17,7 @@ export async function GET(request: NextRequest) {
     (searchParams.get('status') as BankSlipVerificationStatus) || undefined;
   const search = searchParams.get('search') || undefined;
 
-  const slips = orderPaymentStore.getAllSlips({ status, search });
-  const summary = orderPaymentStore.getPaymentSummary();
+  const [slips, summary] = await Promise.all([listLiveSlips({ status, search }), getLivePaymentSummary()]);
 
   return NextResponse.json({
     slips,

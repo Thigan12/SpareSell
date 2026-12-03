@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { OrderIssues } from './order-issues';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, FileText, Package, Printer, Truck, X } from 'lucide-react';
 import {
@@ -112,7 +113,7 @@ export function OnlineOrdersClient({
         type: 'success',
         message:
           nextStatus === 'HANDED_OVER'
-            ? `${payload.order.subOrderNumber} handed over to courier. Reserved stock decremented.`
+            ? `${payload.order.subOrderNumber} handed over to courier.`
             : `${payload.order.subOrderNumber} status updated to ${nextStatus.replace(/_/g, ' ')}.`,
       });
       router.refresh();
@@ -240,6 +241,12 @@ export function OnlineOrdersClient({
                           </td>
                           <td className="py-2 px-3 font-medium text-[#08264B]">
                             {line.partName}
+                            {(line.brand || line.manufacturerPartNumber) && <span className="block text-[11px] text-slate-600">
+                              {[line.brand, line.manufacturerPartNumber].filter(Boolean).join(' · ')}
+                            </span>}
+                            {line.unitsPerPack !== undefined && <span className="block text-[11px] text-slate-600">
+                              {line.unitsPerPack} {line.unitsPerPack === 1 ? 'unit' : 'units'} per pack
+                            </span>}
                           </td>
                           <td className="py-2 px-3 text-right font-heading font-extrabold text-[#EF1717]">
                             x{line.qty}
@@ -254,6 +261,8 @@ export function OnlineOrdersClient({
                     </tbody>
                   </table>
                 </div>
+
+                <OrderIssues orderId={order.id} />
 
                 {/* Status Advancement */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -455,7 +464,7 @@ export function OnlineOrdersClient({
                     Total Items
                   </span>
                   <div className="font-bold text-slate-900">
-                    {pickingSlipOrder.lines.reduce((s, l) => s + l.qty, 0)} units
+                    {pickingSlipOrder.lines.reduce((s, l) => s + l.qty, 0)} packs or individual sale units
                   </div>
                 </div>
               </div>
@@ -489,6 +498,12 @@ export function OnlineOrdersClient({
                           </td>
                           <td className="py-3 px-3 font-semibold text-slate-800">
                             {line.partName}
+                            {(line.brand || line.manufacturerPartNumber) && <span className="block text-xs">
+                              {[line.brand, line.manufacturerPartNumber].filter(Boolean).join(' · ')}
+                            </span>}
+                            {line.unitsPerPack !== undefined && <span className="block text-xs">
+                              {line.unitsPerPack} {line.unitsPerPack === 1 ? 'unit' : 'units'} per pack
+                            </span>}
                           </td>
                           <td className="py-3 px-3 text-center font-black text-sm text-red-600">
                             x{line.qty}

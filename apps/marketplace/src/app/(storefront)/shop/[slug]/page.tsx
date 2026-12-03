@@ -1,3 +1,4 @@
+import { FitmentStatus } from '@/components/product/fitment-status';
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -23,13 +24,13 @@ import {
   PrimaryAddToCartButton,
 } from '@/components/product/product-detail-actions';
 import { JsonLdScript } from '@/components/seo/json-ld-script';
-import { MARKETPLACE_PRODUCTS } from '@/lib/mock-data';
+import { cache } from 'react';
+import { getMarketplaceCatalog } from '@/server/catalog';
 
-export async function generateStaticParams() {
-  return MARKETPLACE_PRODUCTS.map((product) => ({
-    slug: product.slug,
-  }));
-}
+export const dynamic = 'force-dynamic';
+const getProduct = cache(async (slug: string) =>
+  (await getMarketplaceCatalog()).find((product) => product.slug === slug)
+);
 
 export async function generateMetadata({
   params,
@@ -37,14 +38,14 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const product = MARKETPLACE_PRODUCTS.find((p) => p.slug === slug);
+  const product = await getProduct(slug);
   if (!product) {
     return { title: 'Part Not Found' };
   }
 
   return {
     title: `${product.name} (${product.mpn}) — ${formatLkr(product.salePriceLkr)}`,
-    description: `${product.shortDescription} Compatible with ${product.compatibleVehicles.join(', ')}. Buy genuine parts in Sri Lanka via Bank Slip or COD.`,
+    description: product.shortDescription,
     openGraph: {
       title: `${product.name} | SpareSell Sri Lanka`,
       description: product.shortDescription,
@@ -59,7 +60,7 @@ export default async function ProductDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const product = MARKETPLACE_PRODUCTS.find((p) => p.slug === slug);
+  const product = await getProduct(slug);
   if (!product) {
     notFound();
   }
@@ -125,12 +126,7 @@ export default async function ProductDetailPage({
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="navy">{product.brand}</Badge>
             <Badge variant="lightBlue">MPN: {product.mpn}</Badge>
-            {product.verifiedFitment ? (
-              <Badge variant="verified">
-                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                Verified Fitment
-              </Badge>
-            ) : null}
+            <FitmentStatus product={product} />
             {discountPct > 0 ? (
               <Badge variant="red">{discountPct}% OFF (Admin Promo)</Badge>
             ) : null}
@@ -169,7 +165,7 @@ export default async function ProductDetailPage({
                   Stocked at <strong>{product.primaryShopName}</strong> ({product.primaryCity}):{' '}
                   <strong>
                     {isArrivingSoon
-                      ? 'Pre-Order'
+                      ? 'Out of Stock'
                       : `${product.stockQty} units`}
                   </strong>
                 </span>
@@ -197,7 +193,7 @@ export default async function ProductDetailPage({
             <div className="p-3.5 rounded-xl border border-gray-200 flex items-center gap-2.5">
               <ShieldCheck className="w-5 h-5 text-[#08264B] shrink-0" aria-hidden="true" />
               <span>
-                <strong>100% Fitment Guarantee:</strong> {product.fitmentNote}
+                <strong>Fitment note:</strong> {product.fitmentNote}
               </span>
             </div>
             <div className="p-3.5 rounded-xl border border-gray-200 flex items-center gap-2.5">
@@ -229,18 +225,13 @@ export default async function ProductDetailPage({
                 </dd>
               </div>
             ))}
-            <div className="py-2.5 flex items-start justify-between gap-4">
-              <dt className="text-[#6B7280]">Compatible Vehicles</dt>
-              <dd className="font-heading font-semibold text-[#08264B] text-right">
-                {product.compatibleVehicles.join(', ')}
-              </dd>
-            </div>
-            <div className="py-2.5 flex items-start justify-between gap-4">
-              <dt className="text-[#6B7280]">Engine Codes</dt>
-              <dd className="font-heading font-semibold text-[#08264B] text-right">
-                {product.compatibleEngines.join(', ')}
-              </dd>
-            </div>
+            {product.partDetails && (
+              <div className="py-2.5">
+                <dt>Units included</dt><dd>{product.partDetails.packQuantity}</dd>
+                {product.partDetails.warranty && <><dt>Warranty</dt><dd>{product.partDetails.warranty}</dd></>}
+                {product.partDetails.oeReferences.length > 0 && <><dt>OE references</dt><dd>{product.partDetails.oeReferences.join(', ')}</dd></>}
+              </div>
+            )}
           </dl>
 
           {/* AEO Direct Answer Box */}
@@ -249,8 +240,7 @@ export default async function ProductDetailPage({
               Does {product.name} ({product.mpn}) fit my vehicle?
             </h3>
             <p className="text-xs text-[#6B7280] leading-relaxed">
-              Yes, for {product.compatibleVehicles.join(', ')} equipped with{' '}
-              {product.compatibleEngines.join(' or ')}. {product.fitmentNote}
+              <FitmentStatus product={product} />
             </p>
           </div>
         </Card>

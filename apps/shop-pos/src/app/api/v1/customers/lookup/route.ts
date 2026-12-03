@@ -3,7 +3,7 @@ import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
 import {
   checkCustomerPartPreviousPurchase,
   findCustomerByPhoneOrVehicle,
-} from '@/server/services/tenant-store';
+} from '@/server/services/persistent-pos';
 
 export async function GET(request: NextRequest) {
   const auth = await requireShopSession();
@@ -17,14 +17,14 @@ export async function GET(request: NextRequest) {
     return noStoreJson({ error: 'Query parameter is required' }, 400);
   }
 
-  const customer = findCustomerByPhoneOrVehicle(auth.session.shopId, query);
+  const customer = await findCustomerByPhoneOrVehicle(auth.session.shopId, query);
   if (!customer) {
     return noStoreJson({ customer: null });
   }
 
   let previousPurchase = null;
   if (stockItemId) {
-    previousPurchase = checkCustomerPartPreviousPurchase(
+    previousPurchase = await checkCustomerPartPreviousPurchase(
       auth.session.shopId,
       customer.phone,
       stockItemId

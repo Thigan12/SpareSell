@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { SuperAdminRole } from '@sparesell/shared';
 
-const ADMIN_SESSION_COOKIE = 'sparesell_admin_session';
+const ADMIN_SESSION_COOKIE = process.env.NODE_ENV === 'production'
+  ? 'sparesell_admin_session_v2'
+  : 'sparesell_admin_session';
 
 const SESSION_SECRET =
   process.env.SPARESELL_SUPER_ADMIN_SECRET ??

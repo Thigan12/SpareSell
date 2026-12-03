@@ -85,20 +85,20 @@ export default function TermsPage() {
         <div className="flex items-center gap-2.5">
           <RotateCcw className="w-5 h-5 text-[#EF1717]" aria-hidden="true" />
           <h2 className="font-heading font-bold text-lg sm:text-xl text-[#08264B]">
-            2. Refund &amp; Return Policy
+            2. Warranty, Returns &amp; Refund Policy
           </h2>
         </div>
 
         <AlertBanner
           variant="critical"
-          badgeLabel="7-DAY RETURN WINDOW"
-          message="Eligible unused parts in sealed original packaging may be returned within 7 calendar days of delivery across Sri Lanka."
+          badgeLabel="7-DAY RETURN WINDOW & MANUFACTURER WARRANTY"
+          message="Eligible unused parts in sealed original packaging may be returned within 7 calendar days of delivery across Sri Lanka. Approved manufacturer warranty claims are handled per item warranty terms shown at checkout."
         />
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm text-[#6B7280] leading-relaxed">
           <div className="p-4 rounded-xl bg-[#F4F7FC] space-y-1.5">
             <h3 className="font-heading font-bold text-sm text-[#08264B]">
-              Eligibility Conditions
+              Eligibility &amp; Inspection Conditions
             </h3>
             <ul className="space-y-1.5 list-disc pl-4">
               <li>
@@ -106,38 +106,41 @@ export default function TermsPage() {
                 in original manufacturer packaging with intact seals/labels.
               </li>
               <li>
-                Customer Order ID (e.g., <code className="font-mono">ORD-2026-XXXX</code>)
+                Customer Order Reference (e.g., <code className="font-mono">ORD-2026-...</code>)
                 must be submitted via the{' '}
                 <Link href="/support" className="text-[#EF1717] font-semibold hover:underline">
-                  Returns Center
+                  Support &amp; Returns Center
                 </Link>
-                .
+                {' '}with a private case tracking key.
               </li>
               <li>
-                For multi-merchant orders, returns are inspected per fulfilling
-                shop or SpareSell Central Warehouse sub-order.
+                Returned items undergo physical inspection at the fulfilling partner
+                shop or SpareSell Central Hub before refund approval or restocking.
               </li>
             </ul>
           </div>
 
           <div className="p-4 rounded-xl bg-[#F4F7FC] space-y-1.5">
             <h3 className="font-heading font-bold text-sm text-[#08264B]">
-              Refund Timelines &amp; Exceptions
+              Refund Timelines &amp; Warranty Coverage
             </h3>
             <ul className="space-y-1.5 list-disc pl-4">
               <li>
                 <strong className="text-[#08264B]">LKR Bank Refund:</strong>{' '}
-                Processed within 3–5 business days after warehouse/merchant
-                inspection passes (for both Bank Slip &amp; settled COD orders).
+                Processed within 3–5 business days after return inspection passes
+                (for verified Bank Transfer and settled COD orders).
               </li>
               <li>
                 <strong className="text-[#08264B]">Wrong Fitment / Damaged:</strong>{' '}
-                100% free return pickup and full LKR refund including courier fee.
+                Complimentary return pickup and full LKR refund including district
+                courier fee when caused by SpareSell fitment or packing error.
               </li>
               <li>
-                <strong className="text-[#08264B]">Non-Returnable:</strong>{' '}
-                Electrical sensors, spark plugs, or bulbs once packaging seals are
-                broken or test-fitted, unless proven defective on arrival.
+                <strong className="text-[#08264B]">Manufacturer Warranty &amp; Non-Returnable Items:</strong>{' '}
+                Batteries and covered OEM parts carry their listed warranty term with
+                invoice/serial inspection. Opened electrical sensors, test-fitted
+                spark plugs, or unsealed bulbs are non-returnable unless defective on
+                arrival.
               </li>
             </ul>
           </div>
@@ -171,20 +174,21 @@ export default function TermsPage() {
         <div className="flex items-center gap-2.5">
           <Building2 className="w-5 h-5 text-[#08264B]" aria-hidden="true" />
           <h2 className="font-heading font-bold text-lg sm:text-xl text-[#08264B]">
-            4. Bank Transfer Slip Upload &amp; Verification
+            4. Bank Transfer Slip Upload &amp; Replacement
           </h2>
         </div>
         <div className="text-xs sm:text-sm text-[#6B7280] space-y-2 leading-relaxed">
           <p>
             Bank slip uploads accept WebP, PNG, JPG, or PDF files up to 5 MB and are
             stored in private encrypted storage accessible strictly to SpareSell
-            Super Admin for verification.
+            Super Admin for verification against the verified receiving account.
           </p>
           <p>
-            Stock is temporarily reserved when you submit a Bank Slip order. If the
-            uploaded slip is unclear, duplicated, or unpaid within 24 hours,
-            SpareSell Admin may request re-upload or release the reserved stock back
-            to active inventory.
+            Stock is reserved for 48 hours when you submit a Bank Slip order. If a
+            slip is rejected (due to an unclear image, amount mismatch, or duplicate
+            reference), reserved stock is released and you will see the rejection
+            reason in My Orders along with a secure option to upload a replacement
+            bank slip if the parts remain in stock.
           </p>
         </div>
       </Card>
@@ -194,19 +198,20 @@ export default function TermsPage() {
         <div className="flex items-center gap-2.5">
           <Banknote className="w-5 h-5 text-[#EF1717]" aria-hidden="true" />
           <h2 className="font-heading font-bold text-lg sm:text-xl text-[#08264B]">
-            5. Cash on Delivery (COD) &amp; Islandwide Delivery Terms
+            5. Cash on Delivery (COD) &amp; District Delivery Terms
           </h2>
         </div>
         <div className="text-xs sm:text-sm text-[#6B7280] space-y-2 leading-relaxed">
           <p>
-            Cash on Delivery (COD) is supported islandwide across all Sri Lankan
+            Cash on Delivery (COD) is supported across all listed Sri Lankan delivery
             districts for orders up to <strong className="text-[#08264B]">LKR 50,000</strong>.
             Orders exceeding LKR 50,000 require Bank Transfer + Slip Upload.
           </p>
           <p>
-            Items ordered from multiple connected shops in one checkout are
-            automatically split into trackable sub-orders under your unified Order
-            Reference, with estimated dispatch within 24–72 business hours.
+            Unconfirmed COD orders reserve inventory for 48 hours and may be
+            self-cancelled from My Orders before confirmation or expire automatically
+            after 48 hours. Delivery fees and estimated arrival dates are quoted per
+            district and parcel split at checkout before payment.
           </p>
         </div>
       </Card>

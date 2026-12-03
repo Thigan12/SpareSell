@@ -7,7 +7,9 @@ import type {
   SuperAdminUser,
 } from '@sparesell/shared';
 
-export const ADMIN_SESSION_COOKIE = 'sparesell_admin_session';
+export const ADMIN_SESSION_COOKIE = process.env.NODE_ENV === 'production'
+  ? 'sparesell_admin_session_v2'
+  : 'sparesell_admin_session';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 const IS_BUILD = process.env.NEXT_PHASE === 'phase-production-build';
@@ -197,7 +199,21 @@ export function verifySessionToken(token: string): SuperAdminSessionPayload | nu
 // User Lookups & Authentication
 export function findAdminByEmail(email: string): SuperAdminCredentialRecord | null {
   const cleanEmail = email.trim().toLowerCase();
-  return SEEDED_SUPER_ADMINS.find((u) => u.email.toLowerCase() === cleanEmail) ?? null;
+  const staff = SEEDED_SUPER_ADMINS.find((u) => u.email.toLowerCase() === cleanEmail);
+  if (!staff) return null;
+  if (process.env.NODE_ENV !== 'production') return staff;
+
+  const key = staff.id.toUpperCase().replaceAll('-', '_');
+  const passwordHash = process.env[`SUPER_ADMIN_PASSWORD_HASH_${key}`];
+  if (!passwordHash || passwordHash === staff.passwordHash) return null;
+  return { ...staff, passwordHash };
+}
+
+export function verifyAdminCredentials(password: string, staff: SuperAdminCredentialRecord): boolean {
+  if (!verifyPassword(password, staff.passwordHash)) return false;
+  if (process.env.NODE_ENV !== 'production') return true;
+  const demo = SEEDED_SUPER_ADMINS.find((account) => account.id === staff.id);
+  return !demo || !verifyPassword(password, demo.passwordHash);
 }
 
 export function findAdminById(id: string): SuperAdminUser | null {

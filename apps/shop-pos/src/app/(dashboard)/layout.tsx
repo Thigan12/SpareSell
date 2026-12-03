@@ -2,7 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { DashboardShell } from '@/components/layout/dashboard-shell';
 import { getServerShopSession } from '@/server/auth/session';
-import { getDashboardSummary } from '@/server/services/tenant-store';
+import { getDashboardSummary } from '@/server/services/persistent-pos';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,7 @@ export default async function DashboardLayout({
     redirect('/login');
   }
 
-  const summary = getDashboardSummary(session.shopId);
+  const summary = await getDashboardSummary(session.shopId);
   if (!summary) {
     redirect('/login');
   }

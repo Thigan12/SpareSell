@@ -1,16 +1,17 @@
+import { posFailure } from '@/server/services/persistent-pos';
 import { NextRequest } from 'next/server';
 import { createArrivalSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
 import {
   createArrivalBatch,
   listArrivalBatches,
-} from '@/server/services/tenant-store';
+} from '@/server/services/persistent-pos';
 
 export async function GET() {
   const auth = await requireShopSession();
   if (auth.errorResponse) return auth.errorResponse;
 
-  const batches = listArrivalBatches(auth.session.shopId);
+  const batches = await listArrivalBatches(auth.session.shopId);
   return noStoreJson({
     shopId: auth.session.shopId,
     batches,
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const result = createArrivalBatch(
+    const result = await createArrivalBatch(
       auth.session.shopId,
       auth.session.name,
       auth.session.role,
@@ -43,7 +44,8 @@ export async function POST(request: NextRequest) {
     }
 
     return noStoreJson(result.data, 201);
-  } catch {
-    return noStoreJson({ error: 'Invalid JSON payload' }, 400);
+  } catch (error) {
+    const failure = posFailure(error);
+    return noStoreJson({ error: failure.error }, failure.status);
   }
 }

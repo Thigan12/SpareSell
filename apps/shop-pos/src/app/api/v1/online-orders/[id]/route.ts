@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { updateOnlineSubOrderSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
-import { updateOnlineSubOrderStatus } from '@/server/services/tenant-store';
+import { advanceLiveShopOrder } from '@/server/services/live-online-orders';
 
 export async function PATCH(
   request: NextRequest,
@@ -21,14 +21,7 @@ export async function PATCH(
       );
     }
 
-    const result = updateOnlineSubOrderStatus(
-      auth.session.shopId,
-      id,
-      parsed.data,
-      auth.session.userId,
-      auth.session.name,
-      auth.session.role
-    );
+    const result = await advanceLiveShopOrder(auth.session.shopId, id, auth.session.role, parsed.data);
     if (!result.ok) {
       return noStoreJson({ error: result.error }, result.status);
     }

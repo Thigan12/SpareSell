@@ -46,6 +46,8 @@ export function ShopsSettlementsClient({
   const [settlements, setSettlements] = React.useState<PartnerShopSettlement[]>(initialSettlements);
   const [summary, setSummary] = React.useState<SettlementSummary>(initialSummary);
   const [search, setSearch] = React.useState('');
+  const [batchId, setBatchId] = React.useState('');
+  const [bankReference, setBankReference] = React.useState('');
   const [executing, setExecuting] = React.useState(false);
   const [showConfirmModal, setShowConfirmModal] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -61,7 +63,23 @@ export function ShopsSettlementsClient({
   }, [showConfirmModal]);
 
   async function handleExportCsv() {
-    window.open('/api/v1/settlements/export-csv', '_blank');
+    try {
+      const response = await fetch('/api/v1/settlements/export-csv');
+      if (!response.ok) throw new Error('Settlement export failed');
+      const exportedId = response.headers.get('X-Batch-Id');
+      if (!exportedId || response.headers.get('X-Records-Count') === '0') {
+        throw new Error('There are no pending settlements to export');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `sparesell_settlement_batch_${exportedId}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBatchId(exportedId);
+    } catch (error) {
+      setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Settlement export failed' });
+    }
   }
 
   async function handleConfirmExecutePayout() {
@@ -71,14 +89,19 @@ export function ShopsSettlementsClient({
     try {
       const res = await fetch('/api/v1/settlements', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId, bankReference }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Payout execution failed');
 
       setFeedback({
         type: 'success',
-        message: `Settlement executed! Rs. ${data.totalPaidLkr?.toLocaleString()} disbursed across ${data.settledCount} partner shops.`,
+        message: `Recorded Rs. ${data.totalPaidLkr?.toLocaleString()} in confirmed transfers across ${data.settledCount} partner shops.`,
       });
+
+      setBatchId('');
+      setBankReference('');
 
       // Refresh
       const sRes = await fetch('/api/v1/settlements');
@@ -245,7 +268,7 @@ export function ShopsSettlementsClient({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredSettlements.map((s) => (
-                <tr key={s.shopId} className="hover:bg-slate-50 transition-colors">
+                <tr key={s.id} className="hover:bg-slate-50 transition-colors">
                   <td className="py-3.5 px-4">
                     <div className="font-heading font-bold text-brandNavy text-xs">
                       {s.shopName}
@@ -351,8 +374,13 @@ export function ShopsSettlementsClient({
                 </div>
               </div>
 
+              <label className="block text-xs text-slate-600">
+                Bank confirmation reference
+                <input className="mt-1 block w-full rounded border p-2"
+                  maxLength={100} value={bankReference} onChange={(event) => setBankReference(event.target.value)} />
+              </label>
               <p className="text-xs text-slate-600">
-                Are you sure you want to execute corporate bank settlement? This will mark all pending ledger lines as <strong>SETTLED</strong> and record an irrevocable audit log entry.
+                {batchId ? `Confirm after the bank completes export batch ${batchId}.` : 'Export the settlement CSV first.'}
               </p>
 
               <div className="pt-3 border-t border-slateBorder flex items-center justify-end gap-3">
@@ -365,12 +393,12 @@ export function ShopsSettlementsClient({
                 </button>
                 <button
                   type="button"
-                  disabled={executing}
+                  disabled={executing || !batchId || !bankReference.trim()}
                   onClick={handleConfirmExecutePayout}
                   className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-heading font-bold transition-all shadow-md disabled:opacity-50 flex items-center gap-1.5"
                 >
                   <Banknote className="w-4 h-4 text-emerald-200" />
-                  <span>{executing ? 'Disbursing...' : 'Confirm & Disburse Funds'}</span>
+                  <span>{executing ? 'Recording...' : 'Record Bank Confirmation'}</span>
                 </button>
               </div>
             </div>

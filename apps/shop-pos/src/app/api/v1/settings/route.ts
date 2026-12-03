@@ -1,3 +1,4 @@
+import { posFailure } from '@/server/services/persistent-pos';
 import { NextRequest } from 'next/server';
 import { updateShopSettingsSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
@@ -5,13 +6,13 @@ import { isShopOwner } from '@/server/auth/session';
 import {
   getShopProfile,
   updateShopSettings,
-} from '@/server/services/tenant-store';
+} from '@/server/services/persistent-pos';
 
 export async function GET() {
   const auth = await requireShopSession();
   if (auth.errorResponse) return auth.errorResponse;
 
-  const shop = getShopProfile(auth.session.shopId);
+  const shop = await getShopProfile(auth.session.shopId);
   if (!shop) {
     return noStoreJson({ error: 'Partner shop not found' }, 404);
   }
@@ -39,7 +40,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const result = updateShopSettings(
+    const result = await updateShopSettings(
       auth.session.shopId,
       parsed.data,
       auth.session.userId,
@@ -51,7 +52,8 @@ export async function PATCH(request: NextRequest) {
     }
 
     return noStoreJson({ shop: result.data });
-  } catch {
-    return noStoreJson({ error: 'Invalid JSON payload' }, 400);
+  } catch (error) {
+    const failure = posFailure(error);
+    return noStoreJson({ error: failure.error }, failure.status);
   }
 }

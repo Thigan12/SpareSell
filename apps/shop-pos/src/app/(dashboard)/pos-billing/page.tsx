@@ -5,7 +5,7 @@ import { getServerShopSession } from '@/server/auth/session';
 import {
   getShopProfile,
   listShopStock,
-} from '@/server/services/tenant-store';
+} from '@/server/services/persistent-pos';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,8 +15,8 @@ export default async function PosBillingPage() {
     redirect('/login');
   }
 
-  const shop = getShopProfile(session.shopId);
-  const stock = listShopStock(session.shopId, session.role);
+  const shop = await getShopProfile(session.shopId);
+  const stock = await listShopStock(session.shopId, session.role);
 
   return (
     <PosTerminalClient

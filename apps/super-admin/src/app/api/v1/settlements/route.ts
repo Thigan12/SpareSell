@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { settlementService } from '@/server/services/settlement-service';
+import { getLiveSettlements, confirmLiveSettlements } from '@/server/services/settlement-service';
 
 export async function GET(request: NextRequest) {
   const auth = authenticateAdminApi(request, [
@@ -11,8 +11,7 @@ export async function GET(request: NextRequest) {
     return auth.errorResponse;
   }
 
-  const settlements = settlementService.getAllSettlements();
-  const summary = settlementService.getSettlementSummary();
+  const { settlements, summary } = await getLiveSettlements();
 
   return NextResponse.json({
     settlements,
@@ -30,7 +29,15 @@ export async function POST(request: NextRequest) {
     request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     '127.0.0.1';
 
-  const result = settlementService.markBatchSettled(auth.user, ipAddress);
-
-  return NextResponse.json(result);
+  try {
+    const { batchId, bankReference } = await request.json();
+    if (typeof batchId !== 'string' || typeof bankReference !== 'string' ||
+        !bankReference.trim() || bankReference.length > 100) {
+      return NextResponse.json({ error: 'An exported batch ID and bank confirmation reference are required' }, { status: 400 });
+    }
+    const result = await confirmLiveSettlements(batchId, bankReference.trim(), auth.user, ipAddress);
+    return NextResponse.json(result);
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Settlement failed' }, { status: 400 });
+  }
 }

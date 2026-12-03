@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { warehouseService } from '@/server/services/warehouse-service';
+import { getLiveWarehouseInventory } from '@/server/services/live-warehouse';
 
 export async function GET(request: NextRequest) {
   const auth = authenticateAdminApi(request, [
@@ -15,11 +15,10 @@ export async function GET(request: NextRequest) {
   const lowStockOnly = searchParams.get('lowStockOnly') === 'true';
   const search = searchParams.get('search') || undefined;
 
-  const inventory = warehouseService.getAllInventory({
+  const { inventory, summary } = await getLiveWarehouseInventory({
     lowStockOnly,
     search,
   });
-  const summary = warehouseService.getWarehouseSummary();
 
   return NextResponse.json({
     inventory,

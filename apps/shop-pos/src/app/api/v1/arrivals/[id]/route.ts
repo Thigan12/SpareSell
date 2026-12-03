@@ -1,7 +1,8 @@
+import { posFailure } from '@/server/services/persistent-pos';
 import { NextRequest } from 'next/server';
 import { updateArrivalStatusSchema } from '@sparesell/shared';
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
-import { updateArrivalBatchStatus } from '@/server/services/tenant-store';
+import { updateArrivalBatchStatus } from '@/server/services/persistent-pos';
 
 export async function PATCH(
   request: NextRequest,
@@ -21,7 +22,7 @@ export async function PATCH(
       );
     }
 
-    const result = updateArrivalBatchStatus(
+    const result = await updateArrivalBatchStatus(
       auth.session.shopId,
       id,
       auth.session.role,
@@ -35,7 +36,8 @@ export async function PATCH(
     }
 
     return noStoreJson(result.data);
-  } catch {
-    return noStoreJson({ error: 'Invalid JSON payload' }, 400);
+  } catch (error) {
+    const failure = posFailure(error);
+    return noStoreJson({ error: failure.error }, failure.status);
   }
 }

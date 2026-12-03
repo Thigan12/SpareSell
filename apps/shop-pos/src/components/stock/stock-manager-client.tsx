@@ -133,6 +133,7 @@ export function StockManagerClient({
   const [submittingAdd, setSubmittingAdd] = useState(false);
   const [addForm, setAddForm] = useState({
     sku: '',
+    manufacturerPartNumber: '',
     barcode: '',
     name: '',
     brand: '',
@@ -150,6 +151,7 @@ export function StockManagerClient({
   const [editingItem, setEditingItem] = useState<ShopStockItem | null>(null);
   const [submittingEdit, setSubmittingEdit] = useState(false);
   const [editForm, setEditForm] = useState({
+    barcode: '',
     rackLocation: '',
     vehicleFitmentSummary: '',
     stockQty: '0',
@@ -218,6 +220,7 @@ export function StockManagerClient({
     setFeedback(null);
     setEditingItem(item);
     setEditForm({
+      barcode: item.barcode,
       rackLocation: item.rackLocation,
       vehicleFitmentSummary: item.vehicleFitmentSummary,
       stockQty: String(item.stockQty),
@@ -238,6 +241,7 @@ export function StockManagerClient({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sku: addForm.sku,
+          manufacturerPartNumber: addForm.manufacturerPartNumber.trim() || undefined,
           barcode: addForm.barcode,
           name: addForm.name,
           brand: addForm.brand,
@@ -283,14 +287,18 @@ export function StockManagerClient({
 
     try {
       const requestBody: Record<string, unknown> = {
-        rackLocation: editForm.rackLocation,
-        vehicleFitmentSummary: editForm.vehicleFitmentSummary,
+        rackLocation: editForm.rackLocation.trim() || undefined,
+        vehicleFitmentSummary: editForm.vehicleFitmentSummary.trim() || undefined,
         lowStockThreshold: Number(editForm.lowStockThreshold),
       };
 
       if (isOwner) {
         requestBody.counterRetailPriceLkr = Number(editForm.counterRetailPriceLkr);
-        requestBody.stockQty = Number(editForm.stockQty);
+        if (editForm.barcode !== editingItem.barcode) requestBody.barcode = editForm.barcode;
+        if (Number(editForm.stockQty) !== editingItem.stockQty) {
+          requestBody.stockQty = Number(editForm.stockQty);
+          requestBody.expectedStockQty = editingItem.stockQty;
+        }
         if (editForm.shopBasePriceLkr) {
           requestBody.shopBasePriceLkr = Number(editForm.shopBasePriceLkr);
         }
@@ -1140,6 +1148,9 @@ KYB-341368,4909500582012,KYB Excel-G Rear Gas Shock Absorber,KYB,Suspension,R-S4
                   onChange={(e) => setAddForm((f) => ({ ...f, sku: e.target.value }))}
                   placeholder="TOY-04465-02220"
                 />
+                <Input label="Manufacturer part number (send for catalog review)"
+                  maxLength={100} value={addForm.manufacturerPartNumber}
+                  onChange={(event) => setAddForm((previous) => ({ ...previous, manufacturerPartNumber: event.target.value }))} />
                 <Input
                   label="Barcode"
                   required
@@ -1350,6 +1361,10 @@ KYB-341368,4909500582012,KYB Excel-G Rear Gas Shock Absorber,KYB,Suspension,R-S4
                     <Lock className="h-3.5 w-3.5" />
                     <span>Counter Price: {formatLkr(Number(editForm.counterRetailPriceLkr))} (Owner only)</span>
                   </div>
+                )}
+                {isOwner && (
+                  <Input label="Barcode" value={editForm.barcode} required maxLength={60}
+                    onChange={(event) => setEditForm((form) => ({ ...form, barcode: event.target.value }))} />
                 )}
                 {isOwner ? (
                   <Input

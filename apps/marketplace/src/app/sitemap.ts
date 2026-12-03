@@ -1,7 +1,9 @@
 import type { MetadataRoute } from 'next';
-import { MARKETPLACE_PRODUCTS } from '@/lib/mock-data';
+import { getMarketplaceCatalog } from '@/server/catalog';
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export const dynamic = 'force-dynamic';
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = 'https://sparesell.lk';
   const staticRoutes = [
     '',
@@ -24,7 +26,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: route === '' ? 1.0 : route === '/shop' ? 0.9 : 0.7,
   }));
 
-  const productEntries: MetadataRoute.Sitemap = MARKETPLACE_PRODUCTS.map((product) => ({
+  const productEntries: MetadataRoute.Sitemap = (await getMarketplaceCatalog()).map((product) => ({
     url: `${baseUrl}/shop/${product.slug}`,
     lastModified: new Date(product.lastArrivalDate),
     changeFrequency: 'daily',

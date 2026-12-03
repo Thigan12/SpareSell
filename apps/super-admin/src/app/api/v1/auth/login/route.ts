@@ -7,7 +7,7 @@ import {
   getAdminSessionCookieOptions,
   recordFailedLogin,
   resetLockout,
-  verifyPassword,
+  verifyAdminCredentials,
 } from '@/server/auth/session';
 import { auditService } from '@/server/services/audit-service';
 
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const isValidPassword = verifyPassword(password, admin.passwordHash);
+    const isValidPassword = verifyAdminCredentials(password, admin);
     if (!isValidPassword) {
       const fail = recordFailedLogin(cleanEmail);
       if (fail.isLocked) {

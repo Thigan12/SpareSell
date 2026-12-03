@@ -4,15 +4,12 @@ import { MapPin, X } from 'lucide-react';
 import { formatLkr, formatSlDate } from '@sparesell/shared';
 import { Badge, Button } from '@sparesell/ui';
 import {
-  PRODUCTS_BY_ID,
   useMarketplace,
 } from '@/components/cart/marketplace-context';
 
 export function CompareModal() {
-  const { compareProductId, setCompareProductId, addToCart } = useMarketplace();
-  if (!compareProductId) return null;
+  const { compareProduct: product, setCompareProduct, addToCart } = useMarketplace();
 
-  const product = PRODUCTS_BY_ID.get(compareProductId);
   if (!product) return null;
 
   return (
@@ -34,7 +31,7 @@ export function CompareModal() {
           </div>
           <button
             type="button"
-            onClick={() => setCompareProductId(null)}
+            onClick={() => setCompareProduct(null)}
             aria-label="Close comparison modal"
             className="p-1.5 rounded-lg hover:bg-white/10 text-white"
           >
@@ -83,7 +80,7 @@ export function CompareModal() {
                     size="sm"
                     onClick={() => {
                       addToCart(product, offer);
-                      setCompareProductId(null);
+                      setCompareProduct(null);
                     }}
                   >
                     Select &amp; Add

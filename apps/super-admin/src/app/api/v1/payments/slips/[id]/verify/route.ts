@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { orderPaymentStore } from '@/server/services/order-payment-store';
+import { verifyLiveSlip } from '@/server/services/live-orders';
 import type { BankSlipRejectionReason } from '@sparesell/shared';
 
 export async function POST(
@@ -19,7 +19,7 @@ export async function POST(
 
   try {
     const body = await request.json();
-    const { action, rejectionReason, rejectionNotes } = body;
+    const { action, rejectionReason, rejectionNotes, confirmedAmount } = body;
 
     if (!action || !['APPROVE', 'REJECT'].includes(action)) {
       return NextResponse.json(
@@ -33,14 +33,13 @@ export async function POST(
       '127.0.0.1';
 
     if (action === 'APPROVE') {
-      const result = orderPaymentStore.approveBankSlip(
-        id,
-        auth.user,
-        ipAddress
-      );
+      if (!Number.isInteger(confirmedAmount) || confirmedAmount <= 0) {
+        return NextResponse.json({ error: 'Enter the amount verified in the bank account' }, { status: 400 });
+      }
+      const result = await verifyLiveSlip(id, 'APPROVE', auth.user, ipAddress, undefined, undefined, confirmedAmount);
       return NextResponse.json({
         success: true,
-        message: `Bank slip for ${result.order.orderNumber} approved successfully. Stock released.`,
+        message: `Bank slip for ${result.order.orderNumber} approved and routed to the partner shop.`,
         ...result,
       });
     } else {
@@ -51,17 +50,13 @@ export async function POST(
         );
       }
 
-      const result = orderPaymentStore.rejectBankSlip(
-        id,
+      const result = await verifyLiveSlip(id, 'REJECT', auth.user, ipAddress,
         rejectionReason as BankSlipRejectionReason,
-        rejectionNotes || 'Bank slip could not be verified.',
-        auth.user,
-        ipAddress
-      );
+        typeof rejectionNotes === 'string' ? rejectionNotes.slice(0, 1000) : undefined);
 
       return NextResponse.json({
         success: true,
-        message: `Bank slip rejected. Customer notified with re-upload link.`,
+        message: `Bank slip rejected and stock reservation released.`,
         ...result,
       });
     }

@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Check } from 'lucide-react';
 import {
@@ -31,9 +32,34 @@ export function AuthPortalClient({
   const [activeTab, setActiveTab] = React.useState<AuthTab>(resolvedInitial);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
+  const [submitting, setSubmitting] = React.useState(false);
+
+  async function submit(action: AuthTab, data: object): Promise<boolean> {
+    if (submitting) return false;
+    setErrors({});
+    setSubmitting(true);
+    try {
+      const response = await fetch(`/api/v1/forms/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error ?? 'Request failed');
+      }
+      return true;
+    } catch (error) {
+      setErrors({ form: error instanceof Error ? error.message : 'Request failed' });
+      return false;
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   // Login form
-  const [loginEmail, setLoginEmail] = React.useState('kasun.perera@example.lk');
-  const [loginPassword, setLoginPassword] = React.useState('SpareSell@2026');
+  const [loginEmail, setLoginEmail] = React.useState('');
+  const [loginPassword, setLoginPassword] = React.useState('');
 
   // Register form
   const [regName, setRegName] = React.useState('');
@@ -65,7 +91,7 @@ export function AuthPortalClient({
     return next;
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = customerLoginSchema.safeParse({
       email: loginEmail,
@@ -75,12 +101,12 @@ export function AuthPortalClient({
       setErrors(mapIssues(res.error.issues));
       return;
     }
-    setErrors({});
+    if (!await submit('login', res.data)) return;
     showToast('Signed in to SpareSell Marketplace!');
     router.push('/');
   };
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = customerRegisterSchema.safeParse({
       fullName: regName,
@@ -92,12 +118,12 @@ export function AuthPortalClient({
       setErrors(mapIssues(res.error.issues));
       return;
     }
-    setErrors({});
-    showToast('Customer account created!');
-    router.push('/garage');
+    if (!await submit('register', res.data)) return;
+    showToast('Account created! Check your inbox for an email verification link, then sign in.');
+    router.push('/login');
   };
 
-  const handleMerchantApply = (e: React.FormEvent) => {
+  const handleMerchantApply = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = merchantApplySchema.safeParse({
       shopName,
@@ -109,7 +135,7 @@ export function AuthPortalClient({
       setErrors(mapIssues(res.error.issues));
       return;
     }
-    setErrors({});
+    if (!await submit('merchant', res.data)) return;
     showToast(
       `Merchant onboarding application for "${res.data.shopName}" sent to SpareSell Super Admin!`
     );
@@ -181,6 +207,7 @@ export function AuthPortalClient({
 
           {activeTab === 'login' ? (
             <form onSubmit={handleLogin} className="space-y-4">
+              {errors.form && <p role="alert" className="text-sm text-red-700">{errors.form}</p>}
               <Input
                 label="Email Address"
                 type="email"
@@ -195,7 +222,15 @@ export function AuthPortalClient({
                 onChange={(e) => setLoginPassword(e.target.value)}
                 error={errors.password}
               />
-              <Button type="submit" variant="primary" size="md" fullWidth>
+              <div className="flex justify-end">
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-heading font-semibold text-[#08264B] hover:text-[#EF1717] underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+              <Button type="submit" disabled={submitting} variant="primary" size="md" fullWidth>
                 Sign In to SpareSell
               </Button>
             </form>
@@ -203,6 +238,7 @@ export function AuthPortalClient({
 
           {activeTab === 'register' ? (
             <form onSubmit={handleRegister} className="space-y-4">
+              {errors.form && <p role="alert" className="text-sm text-red-700">{errors.form}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Input
                   label="Full Name"
@@ -235,7 +271,7 @@ export function AuthPortalClient({
                 onChange={(e) => setRegPassword(e.target.value)}
                 error={errors.password}
               />
-              <Button type="submit" variant="accent" size="md" fullWidth>
+              <Button type="submit" disabled={submitting} variant="accent" size="md" fullWidth>
                 Create Customer Account
               </Button>
             </form>
@@ -243,6 +279,7 @@ export function AuthPortalClient({
 
           {activeTab === 'merchant' ? (
             <form onSubmit={handleMerchantApply} className="space-y-4">
+              {errors.form && <p role="alert" className="text-sm text-red-700">{errors.form}</p>}
               <div className="p-3.5 rounded-xl bg-[#E6F0FF] text-xs text-[#08264B]">
                 Join <strong>SpareSell Business</strong> to manage your shop&apos;s
                 stock, arriving dates, and counter POS billing. SpareSell Admin
@@ -289,7 +326,7 @@ export function AuthPortalClient({
                   error={errors.brNumber}
                 />
               </div>
-              <Button type="submit" variant="primary" size="md" fullWidth>
+              <Button type="submit" disabled={submitting} variant="primary" size="md" fullWidth>
                 Apply as Partner Shop
               </Button>
             </form>

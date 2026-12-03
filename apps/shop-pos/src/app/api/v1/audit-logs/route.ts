@@ -1,5 +1,5 @@
 import { noStoreJson, requireShopSession } from '@/server/auth/api-auth';
-import { listAuditLogs } from '@/server/services/tenant-store';
+import { listAuditLogs } from '@/server/services/persistent-pos';
 
 export async function GET() {
   const auth = await requireShopSession();
@@ -12,7 +12,7 @@ export async function GET() {
     );
   }
 
-  const logs = listAuditLogs(auth.session.shopId);
+  const logs = await listAuditLogs(auth.session.shopId);
   return noStoreJson({
     shopId: auth.session.shopId,
     logs,

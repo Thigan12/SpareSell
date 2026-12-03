@@ -41,6 +41,7 @@ export type StockSyncStatus =
  * which are governed exclusively by SpareSell Super Admin.
  */
 export interface ShopStockItem {
+  manufacturerPartNumber?: string;
   id: string;
   shopId: string;
   sku: string;
@@ -64,6 +65,7 @@ export interface ShopStockItem {
 }
 
 export interface CreateStockInput {
+  manufacturerPartNumber?: string;
   sku: string;
   barcode: string;
   name: string;
@@ -135,7 +137,19 @@ export interface PosInvoiceLine {
   discountLkr?: number;
 }
 
+export interface PosReturn {
+  id: string;
+  createdAt: string;
+  actorName: string;
+  reason: string;
+  refundMethod: PosPaymentMode;
+  reference?: string;
+  lines: Array<{ stockItemId: string; qty: number; restock: boolean; refundLkr: number }>;
+  refundLkr: number;
+}
+
 export interface PosInvoice {
+  returns?: PosReturn[];
   id: string;
   invoiceNumber: string;
   shopId: string;
@@ -171,6 +185,9 @@ export type OnlineSubOrderStatus =
 export type OnlineSubOrderPaymentBadge = 'ADMIN_VERIFIED_SLIP' | 'COD_APPROVED';
 
 export interface ShopOnlineSubOrderLine {
+  brand?: string;
+  manufacturerPartNumber?: string;
+  unitsPerPack?: number;
   stockItemId: string;
   sku: string;
   partName: string;
@@ -213,6 +230,7 @@ export type AuditLogAction =
   | 'POS_SALE'
   | 'BILL_PARK'
   | 'INVOICE_VOID'
+  | 'POS_RETURN'
   | 'CUSTOMER_CREATE'
   | 'CUSTOMER_UPDATE'
   | 'SUPPLIER_CREATE'
@@ -299,6 +317,7 @@ export interface DailyZReport {
   grossSalesLkr: number;
   totalDiscountsLkr: number;
   netSalesLkr: number;
+  refundsLkr?: number;
   paymentBreakdown: {
     cashLkr: number;
     cardLkr: number;

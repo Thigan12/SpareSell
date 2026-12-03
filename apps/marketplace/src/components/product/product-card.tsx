@@ -1,5 +1,6 @@
 'use client';
 
+import { FitmentStatus } from '@/components/product/fitment-status';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Heart, ShoppingCart, Star } from 'lucide-react';
@@ -12,7 +13,7 @@ export interface ProductCardProps {
 }
 
 export function ProductCard({ product }: ProductCardProps) {
-  const { addToCart, setCompareProductId, wishlistIds, toggleWishlist } =
+  const { addToCart, setCompareProduct, wishlistIds, toggleWishlist } =
     useMarketplace();
 
   const isWishlisted = wishlistIds.includes(product.id);
@@ -34,10 +35,10 @@ export function ProductCard({ product }: ProductCardProps) {
             />
           </Link>
 
-          {/* Top-Left Compact Promo / Pre-Order Badge */}
+          {/* Top-Left Compact Promo / Stock Badge */}
           {isArrivingSoon ? (
             <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#08264B] text-white font-heading font-bold text-[10px] shadow-sm pointer-events-none">
-              Pre-Order
+              Out of Stock
             </span>
           ) : product.discountBadge ? (
             <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#EF1717] text-white font-heading font-bold text-[10px] shadow-sm pointer-events-none">
@@ -90,7 +91,7 @@ export function ProductCard({ product }: ProductCardProps) {
             {hasMultipleOffers ? (
               <button
                 type="button"
-                onClick={() => setCompareProductId(product.id)}
+                onClick={() => setCompareProduct(product)}
                 className="text-[11px] font-heading font-semibold text-[#EF1717] hover:underline"
               >
                 {product.otherOffers.length} Shops
@@ -99,6 +100,8 @@ export function ProductCard({ product }: ProductCardProps) {
           </div>
         </div>
       </div>
+
+      <div className="mt-2"><FitmentStatus product={product} /></div>
 
       {/* Bottom Row: Bold LKR Price + Compact Rounded-Square Cart Button */}
       <div className="pt-3 px-0.5 flex items-center justify-between gap-2">
@@ -115,10 +118,11 @@ export function ProductCard({ product }: ProductCardProps) {
 
         <button
           type="button"
+          disabled={isArrivingSoon}
           onClick={() => addToCart(product)}
           aria-label={`Add ${product.name} to cart`}
-          title={isArrivingSoon ? 'Pre-Order Part' : 'Add to Cart'}
-          className="w-10 h-10 rounded-xl bg-[#08264B] hover:bg-[#EF1717] text-white flex items-center justify-center shadow-sm transition shrink-0"
+          title={isArrivingSoon ? 'Out of Stock' : 'Add to Cart'}
+          className="w-10 h-10 rounded-xl bg-[#08264B] hover:bg-[#EF1717] text-white flex items-center justify-center shadow-sm transition shrink-0 disabled:opacity-50"
         >
           <ShoppingCart className="w-4 h-4" aria-hidden="true" />
         </button>

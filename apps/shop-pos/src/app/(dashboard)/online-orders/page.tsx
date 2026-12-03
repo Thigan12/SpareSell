@@ -2,7 +2,7 @@ import React from 'react';
 import { redirect } from 'next/navigation';
 import { OnlineOrdersClient } from '@/components/stock/online-orders-client';
 import { getServerShopSession } from '@/server/auth/session';
-import { listOnlineSubOrders } from '@/server/services/tenant-store';
+import { listLiveShopOrders } from '@/server/services/live-online-orders';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +12,7 @@ export default async function OnlineOrdersPage() {
     redirect('/login');
   }
 
-  const orders = listOnlineSubOrders(session.shopId, session.role);
+  const orders = await listLiveShopOrders(session.shopId, session.role);
 
   return (
     <OnlineOrdersClient

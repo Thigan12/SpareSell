@@ -1,7 +1,7 @@
-import { orderPaymentStore } from './order-payment-store';
+import { listLiveOrders, listLiveSlips, getLivePaymentSummary } from './live-orders';
 import { marginService } from './margin-service';
-import { warehouseService } from './warehouse-service';
-import { settlementService } from './settlement-service';
+import { getLiveWarehouseInventory } from './live-warehouse';
+import { getLiveSettlements } from './settlement-service';
 
 export interface OverviewSummaryData {
   metrics: {
@@ -63,12 +63,12 @@ export interface OverviewSummaryData {
   lastSyncedAt: string;
 }
 
-export function getOverviewSummaryData(): OverviewSummaryData {
-  const orders = orderPaymentStore.getAllOrders();
-  const paymentSummary = orderPaymentStore.getPaymentSummary();
+export async function getOverviewSummaryData(): Promise<OverviewSummaryData> {
+  const [orders, paymentSummary, pendingSlips, { summary: warehouseSummary }] = await Promise.all([
+    listLiveOrders(), getLivePaymentSummary(), listLiveSlips({ status: 'PENDING_REVIEW' }), getLiveWarehouseInventory(),
+  ]);
   const marginSummary = marginService.getSummary();
-  const warehouseSummary = warehouseService.getWarehouseSummary();
-  const settlementSummary = settlementService.getSettlementSummary();
+  const { summary: settlementSummary } = await getLiveSettlements();
 
   const totalGmvLkr = orders.reduce((sum, o) => sum + (o.totalLkr ?? 0), 0);
 
@@ -95,7 +95,6 @@ export function getOverviewSummaryData(): OverviewSummaryData {
     triggerReason: a.triggeredBy,
   }));
 
-  const pendingSlips = orderPaymentStore.getAllSlips({ status: 'PENDING_REVIEW' });
   const recentPendingSlips = pendingSlips.slice(0, 5).map((s) => {
     const matchedOrder = orders.find((o) => o.id === s.orderId);
     return {

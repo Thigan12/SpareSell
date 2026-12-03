@@ -1,3 +1,4 @@
+import type { FitmentRule, PartDetails } from '../validators/catalog-fitment';
 import type { PartCategoryName, PartCondition, PaymentMethod } from './marketplace';
 
 // ---------------------------------------------------------------------------
@@ -49,6 +50,8 @@ export interface SecondaryShopOffer {
 }
 
 export interface MasterCatalogProduct {
+  fitmentRules?: FitmentRule[];
+  partDetails?: PartDetails;
   id: string;
   sku: string;
   mpn: string;
@@ -172,7 +175,8 @@ export type MasterPaymentStatus =
   | 'SLIP_REJECTED'
   | 'COD_PENDING_CONFIRMATION'
   | 'COD_CONFIRMED'
-  | 'PAID_ONLINE';
+  | 'PAID_ONLINE'
+  | 'CANCELLED';
 
 export type MerchantFulfillmentType = 'PARTNER_SHOP' | 'CENTRAL_WAREHOUSE';
 

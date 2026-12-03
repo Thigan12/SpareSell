@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { orderPaymentStore } from '@/server/services/order-payment-store';
+import { updateLiveSubOrder } from '@/server/services/live-orders';
 import type { AdminSubOrderStatus } from '@sparesell/shared';
 
 export async function PATCH(
@@ -21,15 +21,17 @@ export async function PATCH(
     const body = await request.json();
     const { status, courierPartner, waybillCode } = body;
 
-    if (!status) {
-      return NextResponse.json({ error: 'Status is required' }, { status: 400 });
+    if (typeof status !== 'string' ||
+        (courierPartner !== undefined && typeof courierPartner !== 'string') ||
+        (waybillCode !== undefined && typeof waybillCode !== 'string')) {
+      return NextResponse.json({ error: 'Invalid sub-order status or courier details' }, { status: 400 });
     }
 
     const ipAddress =
       request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
       '127.0.0.1';
 
-    const subOrder = orderPaymentStore.updateSubOrderStatus(
+    const subOrder = await updateLiveSubOrder(
       subId,
       status as AdminSubOrderStatus,
       auth.user,

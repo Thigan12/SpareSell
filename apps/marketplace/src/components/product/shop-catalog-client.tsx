@@ -3,16 +3,16 @@
 import * as React from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChevronDown, SlidersHorizontal, X } from 'lucide-react';
-import { formatLkr } from '@sparesell/shared';
+import { checkPartFitment, normalizePartNumber, readVehicleSelection, vehicleSelectionLabel, formatLkr, type MarketplaceProduct } from '@sparesell/shared';
 import { Button, Card, Select } from '@sparesell/ui';
 import { useMarketplace } from '@/components/cart/marketplace-context';
 import { ProductCard } from '@/components/product/product-card';
-import { CATEGORY_DIRECTORY, MARKETPLACE_PRODUCTS } from '@/lib/mock-data';
+import { CATEGORY_DIRECTORY } from '@/lib/mock-data';
 
-const BRANDS = Array.from(new Set(MARKETPLACE_PRODUCTS.map((p) => p.brand)));
 const CITIES = ['Colombo', 'Jaffna', 'Kilinochchi', 'Kandy', 'Galle'] as const;
 
-export function ShopCatalogClient() {
+export function ShopCatalogClient({ products }: { products: MarketplaceProduct[] }) {
+  const brands = Array.from(new Set(products.map((product) => product.brand)));
   const searchParams = useSearchParams();
   const { activeVehicleFilter, setActiveVehicleFilter } = useMarketplace();
 
@@ -68,7 +68,10 @@ export function ShopCatalogClient() {
 
   const filteredProducts = React.useMemo(() => {
     const qLower = query.trim().toLowerCase();
-    const list = MARKETPLACE_PRODUCTS.filter((p) => {
+    const normalizedQuery = normalizePartNumber(query);
+    const selection = readVehicleSelection(activeVehicleFilter);
+    const exactPartNumber = (p: MarketplaceProduct) => normalizedQuery && [p.mpn, p.sku, ...p.otherOffers.flatMap((offer) => offer.shopSku ?? [])].some((id) => normalizePartNumber(id) === normalizedQuery);
+    const list = products.filter((p) => {
       if (category !== 'ALL' && p.category !== category) return false;
       if (brand !== 'ALL' && p.brand !== brand) return false;
       if (condition === 'NEW' && p.condition === 'RECONDITIONED') return false;
@@ -82,7 +85,9 @@ export function ShopCatalogClient() {
       if (availability !== 'ALL' && p.availability !== availability) return false;
       if (city !== 'ALL' && p.primaryCity !== city) return false;
       if (p.salePriceLkr > maxPrice) return false;
-      if (verifiedOnly && !p.verifiedFitment) return false;
+      const fitment = checkPartFitment(p.fitmentRules, selection);
+      if (verifiedOnly && fitment !== 'FITS') return false;
+      if (selection && fitment === 'DOES_NOT_FIT') return false;
       if (
         shopFilter &&
         p.primaryShopName.toLowerCase() !== shopFilter.toLowerCase() &&
@@ -92,16 +97,11 @@ export function ShopCatalogClient() {
       ) {
         return false;
       }
-      if (
-        activeVehicleFilter &&
-        !p.compatibleVehicles.includes(activeVehicleFilter)
-      ) {
-        return false;
-      }
       if (qLower) {
         const haystack =
           `${p.name} ${p.mpn} ${p.sku} ${p.brand} ${p.category} ${p.primaryShopName} ${p.compatibleVehicles.join(' ')}`.toLowerCase();
-        if (!haystack.includes(qLower)) return false;
+        const numbers = [p.mpn, p.sku, ...(p.partDetails?.oeReferences ?? []), ...p.otherOffers.flatMap((offer) => offer.shopSku ?? [])];
+        if (!haystack.includes(qLower) && !numbers.some((id) => normalizedQuery && normalizePartNumber(id).includes(normalizedQuery))) return false;
       }
       return true;
     });
@@ -112,8 +112,8 @@ export function ShopCatalogClient() {
     if (sortBy === 'price-desc') {
       return [...list].sort((a, b) => b.salePriceLkr - a.salePriceLkr);
     }
-    return list;
-  }, [
+    return [...list].sort((a, b) => Number(Boolean(exactPartNumber(b))) - Number(Boolean(exactPartNumber(a))));
+  }, [products,
     category,
     brand,
     condition,
@@ -127,7 +127,7 @@ export function ShopCatalogClient() {
     sortBy,
   ]);
 
-  const effectiveVehicle = initialVehicle || activeVehicleFilter;
+  const effectiveVehicle = vehicleSelectionLabel(activeVehicleFilter);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -250,7 +250,7 @@ export function ShopCatalogClient() {
               onChange={(e) => setBrand(e.target.value)}
             >
               <option value="ALL">All Brands</option>
-              {BRANDS.map((b) => (
+              {brands.map((b) => (
                 <option key={b} value={b}>
                   {b}
                 </option>
@@ -276,7 +276,7 @@ export function ShopCatalogClient() {
               <option value="ALL">All Stock Statuses</option>
               <option value="IN_STOCK">In Stock (Ready Dispatch)</option>
               <option value="LOW_STOCK">Low Stock (Hurry)</option>
-              <option value="ARRIVING_SOON">Arriving Soon (Pre-Order)</option>
+              <option value="ARRIVING_SOON">Out of Stock</option>
             </Select>
 
             <Select
@@ -312,7 +312,7 @@ export function ShopCatalogClient() {
             <div className="pt-2 border-t border-gray-100">
               <label className="flex items-center justify-between cursor-pointer">
                 <span className="text-xs font-heading font-semibold text-[#08264B]">
-                  Verified Fitment Only
+                  Confirmed for selected vehicle
                 </span>
                 <input
                   type="checkbox"

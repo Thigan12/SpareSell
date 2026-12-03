@@ -1,6 +1,34 @@
+import { fitmentRulesSchema, partDetailsSchema } from '@sparesell/shared';
+import { z } from 'zod';
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateAdminApi } from '@/server/auth/api-auth';
-import { catalogStore } from '@/server/services/catalog-store';
+import { getLiveProduct, updateLiveProduct } from '@/server/services/live-catalog';
+
+const productPatch = z.object({
+  name: z.string().trim().min(1),
+  sku: z.string().trim().min(1),
+  mpn: z.string(),
+  brand: z.string().trim().min(1),
+  category: z.enum(['Engine Parts', 'Brake Parts', 'Filters', 'Battery', 'Suspension', 'Lighting', 'Tyres & Rims', 'Accessories']),
+  condition: z.enum(['NEW_OEM', 'NEW_AFTERMARKET', 'RECONDITIONED']),
+  shortDescription: z.string(),
+  fitmentRules: fitmentRulesSchema,
+  partDetails: partDetailsSchema,
+  specifications: z.array(z.object({ label: z.string(), value: z.string() })),
+  compatibleVehicles: z.array(z.string()),
+  compatibleEngines: z.array(z.string()),
+  fitmentNote: z.string(),
+  imageWebp: z.string(),
+  galleryImages: z.array(z.string()),
+  salePriceLkr: z.number().finite().nonnegative(),
+  regularPriceLkr: z.number().finite().nonnegative(),
+  discountType: z.enum(['NONE', 'PERCENTAGE', 'FIXED_LKR']),
+  discountValue: z.number().finite().nonnegative(),
+  discountBadge: z.string(),
+  isPublished: z.boolean(),
+  primaryShopBasePriceLkr: z.number().finite().nonnegative(),
+  primaryStockQty: z.number().int().nonnegative(),
+}).partial().strict();
 
 export async function GET(
   request: NextRequest,
@@ -17,7 +45,7 @@ export async function GET(
   }
 
   const { id } = await params;
-  const product = catalogStore.getProductById(id);
+  const product = await getLiveProduct(id);
   if (!product) {
     return NextResponse.json({ error: 'Product not found' }, { status: 404 });
   }
@@ -43,12 +71,8 @@ export async function PATCH(
     }
 
     // Special handler if switching primary merchant
-    if (body.newPrimaryShopId) {
-      const switched = catalogStore.setPrimaryMerchant(
-        id,
-        body.newPrimaryShopId,
-        auth.user
-      );
+    if (typeof body.newPrimaryShopId === 'string' && body.newPrimaryShopId.trim()) {
+      const switched = await updateLiveProduct(id, auth.user, { newPrimaryShopId: body.newPrimaryShopId });
       if (!switched) {
         return NextResponse.json(
           { error: 'Failed to switch primary merchant. Shop offer not found.' },
@@ -60,14 +84,25 @@ export async function PATCH(
 
     // Special handler for toggle publish
     if (body.action === 'TOGGLE_PUBLISH') {
-      const toggled = catalogStore.togglePublish(id, auth.user);
+      const toggled = await updateLiveProduct(id, auth.user, { togglePublish: true });
       if (!toggled) {
         return NextResponse.json({ error: 'Product not found' }, { status: 404 });
       }
-      return NextResponse.json({ success: true, ...toggled });
+      return NextResponse.json({ success: true, product: toggled, isPublished: toggled.isPublished });
     }
 
-    const updated = catalogStore.updateProduct(id, body, auth.user);
+    const parsed = productPatch.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0]?.message }, { status: 400 });
+    }
+    const current = await getLiveProduct(id);
+    if (current &&
+        (parsed.data.discountType ?? current.discountType) === 'PERCENTAGE' &&
+        (parsed.data.discountValue ?? current.discountValue) > 100) {
+      return NextResponse.json({ error: 'Percentage discount cannot exceed 100' }, { status: 400 });
+    }
+
+    const updated = await updateLiveProduct(id, auth.user, { patch: parsed.data });
     if (!updated) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }

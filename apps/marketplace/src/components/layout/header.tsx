@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { vehicleSelectionLabel } from '@sparesell/shared';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -31,7 +32,33 @@ const PRIMARY_NAV = [
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { activeVehicleFilter, cartCount, setIsCartOpen } = useMarketplace();
+  const { activeVehicleFilter, cartCount, setIsCartOpen, showToast, clearAccountOrders } = useMarketplace();
+  const [customer, setCustomer] = React.useState<{ fullName: string } | null>(null);
+
+  React.useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/v1/session', { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (!controller.signal.aborted) setCustomer(data?.customer ?? null);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [pathname]);
+
+  async function signOut() {
+    try {
+      const response = await fetch('/api/v1/session', { method: 'DELETE' });
+      if (!response.ok) throw new Error();
+      setCustomer(null);
+      clearAccountOrders();
+      setAccountOpen(false);
+      setMobileOpen(false);
+    } catch {
+      showToast('Could not sign out. Please try again.');
+    }
+  }
+
   const [searchValue, setSearchValue] = React.useState('');
   const [accountOpen, setAccountOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -161,7 +188,7 @@ export function Header() {
                   </p>
                   <p className="text-xs font-heading font-semibold text-[#08264B] mt-0.5 flex items-center gap-1.5">
                     <CarFront className="w-3.5 h-3.5 text-[#EF1717]" aria-hidden="true" />
-                    {activeVehicleFilter || 'Toyota Corolla 2018'}
+                    {vehicleSelectionLabel(activeVehicleFilter) || 'Select vehicle'}
                   </p>
                 </div>
 
@@ -179,13 +206,29 @@ export function Header() {
                   <Package className="w-4 h-4 text-[#08264B]" aria-hidden="true" />
                   My Orders &amp; Tracking
                 </Link>
-                <Link
+                {customer ? (
+                  <>
+                    <Link
+                      href="/account"
+                      className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-heading font-semibold text-[#08264B] hover:bg-[#E6F0FF]/60 transition"
+                    >
+                      <User className="w-4 h-4 text-[#08264B]" aria-hidden="true" />
+                      Account Settings
+                    </Link>
+                    <button type="button" onClick={() => void signOut()}
+                      className="block w-full px-4 py-2.5 text-left text-xs font-semibold text-[#EF1717] hover:bg-red-50 transition">
+                      Sign out · {customer.fullName}
+                    </button>
+                  </>
+                ) : (
+                  <Link
                   href="/login"
                   className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-heading font-semibold text-[#08264B] hover:bg-[#E6F0FF]/60 transition"
                 >
                   <User className="w-4 h-4 text-[#08264B]" aria-hidden="true" />
                   Login / Register
                 </Link>
+                )}
                 <Link
                   href="/terms"
                   className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-heading font-semibold text-[#08264B] hover:bg-[#E6F0FF]/60 transition"
@@ -194,13 +237,6 @@ export function Header() {
                   Terms &amp; Refund Policy
                 </Link>
                 <div className="my-1 border-t border-gray-100" />
-                <Link
-                  href="/design-system"
-                  className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-heading font-semibold text-[#EF1717] hover:bg-red-50 transition"
-                >
-                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                  UI System &amp; Admin Preview
-                </Link>
               </div>
             ) : null}
           </div>
@@ -282,23 +318,32 @@ export function Header() {
             >
               My Orders
             </Link>
-            <Link
+            {customer ? (
+              <>
+                <Link
+                  href="/account"
+                  className="px-3.5 py-2.5 rounded-xl text-xs font-heading font-semibold bg-[#E6F0FF] text-[#08264B]"
+                >
+                  Account Settings
+                </Link>
+                <button type="button" onClick={() => void signOut()}
+                  className="px-3.5 py-2.5 rounded-xl text-left text-xs font-semibold bg-red-50 text-[#EF1717]">
+                  Sign out · {customer.fullName}
+                </button>
+              </>
+            ) : (
+                  <Link
               href="/login"
               className="px-3.5 py-2.5 rounded-xl text-xs font-heading font-semibold bg-[#E6F0FF] text-[#08264B]"
             >
               Login / Register
             </Link>
+                )}
             <Link
               href="/terms"
               className="px-3.5 py-2.5 rounded-xl text-xs font-heading font-semibold bg-[#F4F7FC] text-[#08264B]"
             >
               Terms &amp; Refund
-            </Link>
-            <Link
-              href="/design-system"
-              className="col-span-2 px-3.5 py-2.5 rounded-xl text-xs font-heading font-semibold bg-red-50 text-[#EF1717]"
-            >
-              UI System &amp; Admin Preview
             </Link>
           </div>
         </div>

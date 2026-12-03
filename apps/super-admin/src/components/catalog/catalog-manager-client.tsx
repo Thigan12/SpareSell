@@ -26,6 +26,10 @@ import {
 } from 'lucide-react';
 import {
   formatLkr,
+  partSpecificationFields,
+  normalizePartNumber,
+  type FitmentRule,
+  type PartDetails,
   type MasterCatalogProduct,
   type PartCategoryName,
   type PartCondition,
@@ -43,18 +47,7 @@ const CATEGORIES: PartCategoryName[] = [
   'Accessories',
 ];
 
-const PRESET_VEHICLES = [
-  'Toyota Aqua (NHP10)',
-  'Toyota Axio (NKE165)',
-  'Toyota Prius (ZVW30 / ZVW50)',
-  'Toyota Vitz (KSP130 / NSP130)',
-  'Honda Vezel Hybrid (RU3 / RU4)',
-  'Honda Fit / Jazz (GP5)',
-  'Honda Grace Hybrid (GM4)',
-  'Suzuki Wagon R (MH34S / MH44S)',
-  'Suzuki Alto 800',
-  'Nissan Sunny (FB15)',
-];
+
 
 interface CatalogManagerClientProps {
   initialProducts: MasterCatalogProduct[];
@@ -75,6 +68,7 @@ export function CatalogManagerClient({
   const [publishedFilter, setPublishedFilter] = React.useState<string>('ALL');
 
   // Modal State
+  const [feedItemId, setFeedItemId] = React.useState<string | null>(null);
   const [editingProduct, setEditingProduct] = React.useState<MasterCatalogProduct | null>(null);
   const [isNewModalOpen, setIsNewModalOpen] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -94,6 +88,9 @@ export function CatalogManagerClient({
     imageWebp: string;
     fitmentNote: string;
     compatibleVehicles: string[];
+    fitmentRules: FitmentRule[];
+    partDetails?: PartDetails;
+    oeReferenceText?: string;
     specifications: Array<{ label: string; value: string }>;
     isPublished: boolean;
   }>({
@@ -109,11 +106,12 @@ export function CatalogManagerClient({
     imageWebp: '/images/products/oil-filter-90915.webp',
     fitmentNote: '',
     compatibleVehicles: [],
+    fitmentRules: [],
     specifications: [
       { label: 'Origin', value: 'Japan' },
       { label: 'Warranty', value: '12 Months' },
     ],
-    isPublished: true,
+    isPublished: false,
   });
 
   // Filtered master catalog
@@ -172,18 +170,21 @@ export function CatalogManagerClient({
       regularPriceLkr: '2800',
       imageWebp: '/images/products/oil-filter-90915.webp',
       fitmentNote: 'Direct OEM replacement part.',
-      compatibleVehicles: ['Toyota Aqua (NHP10)'],
+      compatibleVehicles: [],
+      fitmentRules: [],
       specifications: [
         { label: 'Manufacturer', value: 'Denso Japan' },
         { label: 'Grade', value: 'OEM Specification' },
       ],
-      isPublished: true,
+      isPublished: false,
     });
+    setFeedItemId(null);
     setEditingProduct(null);
     setIsNewModalOpen(true);
   }
 
   function openEditModal(prod: MasterCatalogProduct) {
+    setFeedItemId(null);
     setEditingProduct(prod);
     setFormData({
       name: prod.name,
@@ -198,6 +199,8 @@ export function CatalogManagerClient({
       imageWebp: prod.imageWebp,
       fitmentNote: prod.fitmentNote,
       compatibleVehicles: [...prod.compatibleVehicles],
+      fitmentRules: prod.fitmentRules ?? [],
+      partDetails: prod.partDetails,
       specifications: prod.specifications.length > 0 ? [...prod.specifications] : [{ label: 'Origin', value: 'Japan' }],
       isPublished: prod.isPublished,
     });
@@ -216,13 +219,43 @@ export function CatalogManagerClient({
       salePriceLkr: String(Math.round(item.shopBasePriceLkr * 1.25)),
       regularPriceLkr: String(Math.round(item.shopBasePriceLkr * 1.35)),
       imageWebp: '/images/products/oil-filter-90915.webp',
-      fitmentNote: 'Verified fitment guarantee.',
-      compatibleVehicles: ['Toyota Aqua (NHP10)'],
+      fitmentNote: '',
+      compatibleVehicles: [],
+      fitmentRules: [],
       specifications: [{ label: 'Supplier', value: item.shopName }],
-      isPublished: true,
+      isPublished: false,
     });
+    setFeedItemId(item.id);
     setEditingProduct(null);
     setIsNewModalOpen(true);
+  }
+
+  async function linkExistingFeedItem(item: RawStockFeedItem, product: MasterCatalogProduct) {
+    try {
+      const response = await fetch('/api/v1/catalog/curation-feed', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'LINK', feedItemId: item.id, productId: product.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? 'Link failed');
+      setRawFeed((previous) => previous.filter((entry) => entry.id !== item.id));
+      const refreshed = await fetch('/api/v1/catalog');
+      if (refreshed.ok) setProducts((await refreshed.json()).products);
+      setFeedback({ type: 'success', message: 'Shop stock linked to the existing part.' });
+    } catch (error) {
+      setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Link failed' });
+    }
+  }
+
+  function reviewFeedItem(item: RawStockFeedItem) {
+    const number = normalizePartNumber(item.suggestedOemOrMpn ?? '');
+    const match = number && products.find((product) => normalizePartNumber(product.mpn) === number &&
+      product.brand.trim().toLowerCase() === item.rawBrand.trim().toLowerCase());
+    if (!match) {
+      curateFromFeed(item);
+      return;
+    }
+    if (window.confirm(`Link this shop's stock to ${match.brand} ${match.mpn}?`)) void linkExistingFeedItem(item, match);
   }
 
   async function handleDismissFeedItem(itemId: string) {
@@ -288,6 +321,7 @@ export function CatalogManagerClient({
 
     const payload = {
       name: formData.name.trim(),
+      ...(feedItemId ? { feedItemId } : {}),
       brand: formData.brand.trim(),
       sku: formData.sku.trim(),
       mpn: formData.mpn.trim() || formData.sku.trim(),
@@ -299,6 +333,12 @@ export function CatalogManagerClient({
       imageWebp: formData.imageWebp,
       fitmentNote: formData.fitmentNote.trim(),
       compatibleVehicles: formData.compatibleVehicles,
+      fitmentRules: formData.fitmentRules,
+      partDetails: formData.partDetails && {
+        ...formData.partDetails,
+        oeReferences: formData.oeReferenceText === undefined ? formData.partDetails.oeReferences :
+          formData.oeReferenceText.split(',').map((value) => value.trim()).filter(Boolean),
+      },
       specifications: formData.specifications.filter((s) => s.label.trim() && s.value.trim()),
       isPublished: formData.isPublished,
     };
@@ -325,6 +365,7 @@ export function CatalogManagerClient({
         const data = await res.json();
         if (!res.ok) throw new Error(data.error ?? 'Create failed');
         setProducts((prev) => [data.product, ...prev]);
+        if (feedItemId) setRawFeed((previous) => previous.filter((item) => item.id !== feedItemId));
         setFeedback({ type: 'success', message: `Created ${data.product.name} successfully.` });
       }
       setIsNewModalOpen(false);
@@ -335,17 +376,7 @@ export function CatalogManagerClient({
     }
   }
 
-  function toggleVehicle(vehicle: string) {
-    setFormData((prev) => {
-      const exists = prev.compatibleVehicles.includes(vehicle);
-      return {
-        ...prev,
-        compatibleVehicles: exists
-          ? prev.compatibleVehicles.filter((v) => v !== vehicle)
-          : [...prev.compatibleVehicles, vehicle],
-      };
-    });
-  }
+
 
   function addSpecificationRow() {
     setFormData((prev) => ({
@@ -753,11 +784,11 @@ export function CatalogManagerClient({
 
                   <button
                     type="button"
-                    onClick={() => curateFromFeed(item)}
+                    onClick={() => reviewFeedItem(item)}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brandNavy text-white font-heading font-bold text-xs hover:bg-brandNavyDark transition-all shadow-sm"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Curate into Master Product</span>
+                    <span>Review or link stock</span>
                   </button>
                 </div>
               </div>
@@ -973,50 +1004,88 @@ export function CatalogManagerClient({
                 )}
               </div>
 
-              {/* Section 3: Vehicle Compatibility Tags */}
-              <div className="space-y-4">
-                <h4 className="font-heading font-bold text-sm text-brandNavy uppercase tracking-wider pb-1 border-b border-slate-200">
-                  3. Sri Lanka Vehicle Compatibility
-                </h4>
-
-                <div>
-                  <p className="text-[11px] text-slate-500 mb-2">
-                    Click preset popular vehicle tags to toggle compatibility:
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {PRESET_VEHICLES.map((veh) => {
-                      const selected = formData.compatibleVehicles.includes(veh);
-                      return (
-                        <button
-                          key={veh}
-                          type="button"
-                          onClick={() => toggleVehicle(veh)}
-                          className={`px-2.5 py-1 rounded-full text-xs font-medium border transition-all ${
-                            selected
-                              ? 'bg-brandNavy text-white border-brandNavy shadow-sm'
-                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-300'
-                          }`}
-                        >
-                          {veh}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Fitment Guarantee Note
+              <fieldset className="space-y-3 rounded border p-3">
+                <legend className="px-1 font-semibold">Part details</legend>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <label className="text-xs">Part type
+                    <select className="block w-full rounded border p-2" value={formData.partDetails?.type ?? ''}
+                      onChange={(event) => {
+                        const type = event.target.value as PartDetails['type'];
+                        if (!type) return;
+                        setFormData((previous) => ({
+                          ...previous,
+                          partDetails: { packQuantity: 1, oeReferences: [], ...previous.partDetails, type },
+                          specifications: [...previous.specifications, ...partSpecificationFields[type]
+                            .filter((label) => !previous.specifications.some((spec) => spec.label === label))
+                            .map((label) => ({ label, value: '' }))],
+                        }));
+                      }}>
+                      <option value="" disabled>Choose part type</option><option value="SPARK_PLUG">Spark plug</option>
+                      <option value="BRAKE_PAD">Brake pad</option><option value="BATTERY">Battery</option><option value="OTHER">Other</option>
+                    </select>
                   </label>
-                  <input
-                    type="text"
-                    value={formData.fitmentNote}
-                    onChange={(e) => setFormData({ ...formData, fitmentNote: e.target.value })}
-                    placeholder="e.g. 100% verified OEM direct fit for 1.5L Toyota Hybrid engine family."
-                    className="w-full px-3 py-2 rounded-lg border border-slateBorder text-xs text-slateText focus:ring-2 focus:ring-brandNavy"
-                  />
+                  {formData.partDetails && <>
+                    <label className="text-xs">Units per sale
+                      <input type="number" min={1} max={1000} required className="block w-full rounded border p-2"
+                        value={formData.partDetails.packQuantity}
+                        onChange={(event) => setFormData({ ...formData, partDetails: { ...formData.partDetails!, packQuantity: Number(event.target.value) } })} />
+                    </label>
+                    <label className="text-xs">Warranty
+                      <input maxLength={300} className="block w-full rounded border p-2" value={formData.partDetails.warranty ?? ''}
+                        onChange={(event) => setFormData({ ...formData, partDetails: { ...formData.partDetails!, warranty: event.target.value } })} />
+                    </label>
+                    <label className="text-xs sm:col-span-3">OE references, separated by commas
+                      <input className="block w-full rounded border p-2" value={formData.oeReferenceText ?? formData.partDetails.oeReferences.join(', ')}
+                        onChange={(event) => setFormData({ ...formData, oeReferenceText: event.target.value })} />
+                    </label>
+                  </>}
                 </div>
-              </div>
+              </fieldset>
+
+              <fieldset className="space-y-3 rounded border p-3">
+                <legend className="px-1 font-semibold">Vehicle fitment</legend>
+                <p className="text-xs text-slate-600">Add an application from a manufacturer or verified shop reference. Use the model or chassis code without a vehicle serial number.</p>
+                {formData.fitmentRules.map((rule, index) => {
+                  const update = (patch: Partial<FitmentRule>) => setFormData((previous) => ({
+                    ...previous, fitmentRules: previous.fitmentRules.map((entry, row) => row === index ? { ...entry, ...patch } : entry),
+                  }));
+                  return (
+                    <div key={index} className="grid gap-2 rounded border p-2 sm:grid-cols-3">
+                      {([['make', 'Make'], ['model', 'Model'], ['engineCode', 'Engine code'],
+                        ['chassisCode', 'Chassis code (optional)'], ['source', 'Evidence or catalog reference']] as const).map(([field, label]) => (
+                        <label className="text-xs" key={field}>{label}
+                          <input className="block w-full rounded border p-2" value={rule[field] ?? ''} required={field !== 'chassisCode'}
+                            onChange={(event) => update({ [field]: event.target.value || (field === 'chassisCode' ? undefined : '') })} />
+                        </label>
+                      ))}
+                      {([['fromYear', 'From year'], ['toYear', 'Through year']] as const).map(([field, label]) => (
+                        <label className="text-xs" key={field}>{label}
+                          <input type="number" min={1900} max={2100} required className="block w-full rounded border p-2" value={rule[field] || ''}
+                            onChange={(event) => update({ [field]: Number(event.target.value) })} />
+                        </label>
+                      ))}
+                      <label className="text-xs">Result
+                        <select className="block w-full rounded border p-2" value={rule.result}
+                          onChange={(event) => update({ result: event.target.value as FitmentRule['result'] })}>
+                          <option value="FITS">Fits</option><option value="DOES_NOT_FIT">Does not fit</option>
+                        </select>
+                      </label>
+                      <button type="button" className="text-left text-xs text-red-700"
+                        onClick={() => setFormData((previous) => ({ ...previous, fitmentRules: previous.fitmentRules.filter((_, row) => row !== index) }))}>
+                        Remove application {index + 1}
+                      </button>
+                    </div>
+                  );
+                })}
+                <button type="button" className="rounded border px-3 py-2 text-xs"
+                  onClick={() => setFormData((previous) => ({ ...previous, fitmentRules: [
+                    ...previous.fitmentRules, { make: '', model: '', engineCode: '', fromYear: 0, toYear: 0, source: '', result: 'FITS' },
+                  ] }))}>Add vehicle application</button>
+                <label className="block text-xs">Customer fitment note
+                  <input type="text" className="block w-full rounded border p-2" value={formData.fitmentNote}
+                    onChange={(event) => setFormData({ ...formData, fitmentNote: event.target.value })} />
+                </label>
+              </fieldset>
 
               {/* Section 4: Specifications Builder */}
               <div className="space-y-3">

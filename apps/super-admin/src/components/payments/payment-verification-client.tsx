@@ -79,6 +79,7 @@ export function PaymentVerificationClient({
   const [search, setSearch] = React.useState('');
 
   // Selected slip for dual-pane side-by-side verification canvas
+  const [confirmedAmount, setConfirmedAmount] = React.useState('');
   const [selectedSlipId, setSelectedSlipId] = React.useState<string | null>(
     slips.find((s) => s.verificationStatus === 'PENDING_REVIEW')?.id ?? slips[0]?.id ?? null
   );
@@ -124,6 +125,7 @@ export function PaymentVerificationClient({
     setHighContrast(false);
     setShowRejectDialog(false);
     setRejectionNotes('');
+    setConfirmedAmount('');
   }, [selectedSlipId]);
 
   async function refreshTelemetry() {
@@ -152,7 +154,7 @@ export function PaymentVerificationClient({
       const res = await fetch(`/api/v1/payments/slips/${slipId}/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'APPROVE' }),
+        body: JSON.stringify({ action: 'APPROVE', confirmedAmount: Number(confirmedAmount) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Failed to approve bank slip');
@@ -228,6 +230,24 @@ export function PaymentVerificationClient({
   }
 
   // Handle COD Phone Confirmation
+  async function handleCancelCod(orderId: string) {
+    if (!window.confirm('Cancel this unconfirmed COD order and release its stock?')) return;
+    setActionLoading(true);
+    setFeedback(null);
+    try {
+      const response = await fetch(`/api/v1/payments/cod/${orderId}/cancel`, { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? 'Cancellation failed');
+      setOrders((previous) => previous.filter((order) => order.id !== orderId));
+      setFeedback({ type: 'success', message: 'COD order cancelled and stock released.' });
+      await refreshTelemetry();
+    } catch (error) {
+      setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Cancellation failed' });
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
   async function handleConfirmCod(orderId: string) {
     setActionLoading(true);
     setFeedback(null);
@@ -618,7 +638,7 @@ export function PaymentVerificationClient({
                         <div className="flex items-center justify-between text-xs pt-1 border-t border-slateBorder">
                           <span className="text-slate-500">Deposited Amount:</span>
                           <span className="font-mono font-black text-brandNavy text-sm">
-                            {formatLkr(selectedSlip.depositAmountLkr)}
+                            {selectedSlip.depositAmountLkr > 0 ? formatLkr(selectedSlip.depositAmountLkr) : 'Pending verification'}
                           </span>
                         </div>
                         <div className="flex items-center justify-between text-xs">
@@ -721,7 +741,6 @@ export function PaymentVerificationClient({
                             href={selectedSlip.slipFileUrl || '#'}
                             target="_blank"
                             rel="noopener noreferrer"
-                            download={`slip-${selectedSlip.orderNumber}.jpg`}
                             className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600"
                             title="Download or view receipt"
                           >
@@ -730,63 +749,35 @@ export function PaymentVerificationClient({
                         </div>
                       </div>
 
-                      {/* Mock Interactive Bank Slip Rendering */}
                       <div className="w-full flex-1 flex items-center justify-center overflow-hidden p-2 min-h-[260px]">
-                        <div
-                          style={{
-                            transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
-                            filter: highContrast ? 'contrast(200%) grayscale(100%)' : 'none',
-                            transition: 'transform 0.2s ease',
-                          }}
-                          className="w-64 bg-white p-4 rounded shadow-lg border border-slate-300 font-mono text-[10px] text-slate-800 space-y-2 select-none"
-                        >
-                          <div className="text-center border-b border-dashed border-slate-400 pb-2">
-                            <div className="font-bold text-xs uppercase text-slate-900">
-                              {selectedSlip.depositBankName.split('(')[0] || 'COMMERCIAL BANK'}
-                            </div>
-                            <div className="text-[9px] text-slate-500">ELECTRONIC TRANSACTION RECEIPT</div>
-                            <div className="text-[8px] text-slate-400">SRI LANKA INTERBANK CDM / WIRE</div>
-                          </div>
-
-                          <div className="space-y-1">
-                            <div className="flex justify-between">
-                              <span>DATE/TIME:</span>
-                              <span>{new Date(selectedSlip.uploadedAt).toLocaleDateString()} 09:12</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>BENEFICIARY:</span>
-                              <span className="font-bold">SPARESELL (PVT) LTD</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>ACCOUNT NO:</span>
-                              <span>884001923019</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>REF NUMBER:</span>
-                              <span className="font-bold text-brandNavy">{selectedSlip.bankReference}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>ORDER NO:</span>
-                              <span>{selectedSlip.orderNumber}</span>
-                            </div>
-                          </div>
-
-                          <div className="border-t border-b border-dashed border-slate-400 py-1.5 my-1 text-center font-bold text-xs">
-                            TOTAL DEPOSIT: {formatLkr(selectedSlip.depositAmountLkr)}
-                          </div>
-
-                          <div className="text-center text-[8px] text-slate-400">
-                            *** VERIFIED CASH DEPOSIT ACKNOWLEDGEMENT ***
-                          </div>
-                        </div>
+                        {selectedSlip.fileMimeType.startsWith('image/') ? (
+                          // The private receipt endpoint requires the staff session cookie.
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={selectedSlip.slipFileUrl} alt="Uploaded bank slip"
+                            className="max-h-80 max-w-full object-contain"
+                            style={{ transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
+                              filter: highContrast ? 'contrast(200%) grayscale(100%)' : 'none' }} />
+                        ) : (
+                          <a href={selectedSlip.slipFileUrl} className="text-sm underline">Download PDF bank slip</a>
+                        )}
                       </div>
+
+                      {(selectedSlip.verificationStatus === 'PENDING_REVIEW' ||
+                        selectedSlip.verificationStatus === 'SUSPECTED_FRAUD') && !selectedSlip.isDuplicateReference && (
+                        <label className="block text-xs font-semibold">
+                          Amount verified in bank account (LKR)
+                          <input type="number" min="1" step="1" value={confirmedAmount}
+                            onChange={(event) => setConfirmedAmount(event.target.value)}
+                            className="mt-1 block rounded border p-2" />
+                        </label>
+                      )}
 
                       {/* Action Bar */}
                       <div className="w-full pt-4 mt-2 border-t border-slateBorder flex items-center justify-between gap-3">
                         <button
                           type="button"
                           onClick={() => setShowRejectDialog(true)}
-                          disabled={actionLoading || selectedSlip.verificationStatus === 'REJECTED'}
+                          disabled={actionLoading || ['APPROVED', 'REJECTED'].includes(selectedSlip.verificationStatus)}
                           className="px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-racingRed border border-red-300 font-heading font-bold text-xs transition-colors disabled:opacity-50 flex items-center gap-1.5"
                         >
                           <X className="w-4 h-4" />
@@ -796,11 +787,12 @@ export function PaymentVerificationClient({
                         <button
                           type="button"
                           onClick={() => handleApproveSlip(selectedSlip.id)}
-                          disabled={actionLoading || selectedSlip.verificationStatus === 'APPROVED' || selectedSlip.isDuplicateReference}
+                          disabled={actionLoading || ['APPROVED', 'REJECTED'].includes(selectedSlip.verificationStatus) ||
+                            selectedSlip.isDuplicateReference || Number(confirmedAmount) !== selectedSlip.expectedOrderTotalLkr}
                           className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-heading font-bold text-xs transition-all shadow-md disabled:opacity-50 flex items-center gap-1.5"
                         >
                           <Check className="w-4 h-4 text-emerald-200" />
-                          <span>Approve &amp; Release Stock</span>
+                          <span>Approve &amp; Route Order</span>
                         </button>
                       </div>
                     </div>
@@ -906,6 +898,7 @@ export function PaymentVerificationClient({
                             <span>Released to Dispatch</span>
                           </div>
                         ) : (
+                          <div className="flex flex-wrap justify-end gap-2">
                           <button
                             type="button"
                             disabled={actionLoading}
@@ -915,6 +908,12 @@ export function PaymentVerificationClient({
                             <Phone className="w-3.5 h-3.5 text-blue-200" />
                             <span>Confirm Phone &amp; Authorize</span>
                           </button>
+                          <button type="button" disabled={actionLoading}
+                            className="rounded-lg border px-3 py-1.5 text-xs text-red-700 disabled:opacity-50"
+                            onClick={() => void handleCancelCod(order.id)}>
+                            Cancel order
+                          </button>
+                        </div>
                         )}
                       </div>
                     </div>

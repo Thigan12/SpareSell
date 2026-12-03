@@ -1,3 +1,4 @@
+import type { PublicFitmentRule, PartDetails } from '../validators/catalog-fitment';
 export type PartCategoryName =
   | 'Engine Parts'
   | 'Brake Parts'
@@ -19,6 +20,7 @@ export type FulfillmentChannel =
 
 export interface MerchantOffer {
   offerId: string;
+  shopSku?: string;
   shopId: string;
   shopName: string;
   city: string;
@@ -36,6 +38,8 @@ export interface ProductSpecification {
 }
 
 export interface MarketplaceProduct {
+  fitmentRules?: PublicFitmentRule[];
+  partDetails?: PartDetails;
   id: string;
   slug: string;
   name: string;
@@ -120,35 +124,64 @@ export type OrderPaymentStatus =
   | 'AWAITING_SLIP_VERIFICATION'
   | 'PAYMENT_CONFIRMED'
   | 'COD_PENDING_CONFIRMATION'
-  | 'COD_SETTLED';
+  | 'COD_SETTLED'
+  | 'COD_CONFIRMED'
+  | 'SLIP_REJECTED'
+  | 'CANCELLED';
 
 export type SubOrderFulfillmentStatus =
   | 'PROCESSING'
   | 'PACKED'
   | 'IN_TRANSIT'
-  | 'DELIVERED';
+  | 'DELIVERED'
+  | 'CANCELLED';
+
+export interface SavedAddress {
+  id: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  district: string;
+  address: string;
+  postalCode?: string;
+  isDefault: boolean;
+}
 
 export interface MerchantSubOrder {
   merchantOrderId: string;
   shopName: string;
   fulfillmentLabel: string;
   status: SubOrderFulfillmentStatus;
+  nextStep?: string;
+  courierPartner?: string;
+  waybillCode?: string;
   itemsSummary: string;
+  items?: Array<{ id: string; name: string; sku: string; quantity: number }>;
 }
 
 export interface CustomerOrder {
+  trackingKey?: string;
   orderNumber: string;
   date: string;
   paymentMethod: PaymentMethod;
   paymentStatus: OrderPaymentStatus;
   bankReference?: string;
   slipFileName?: string;
+  rejectionReason?: string;
+  rejectionNotes?: string;
+  expiresAt?: string;
+  cancelledReason?: string;
   deliveryDistrict: string;
+  subtotalLkr?: number;
+  deliveryFeeLkr?: number;
+  estimatedDeliveryLabel?: string;
   totalLkr: number;
   subOrders: MerchantSubOrder[];
 }
 
 export interface CartItem {
+  productName?: string;
+  fitmentRules?: PublicFitmentRule[];
   productId: string;
   offerId: string;
   shopName: string;
